@@ -12,6 +12,7 @@ import {
   Info,
   Menu,
   Power,
+  Puzzle,
   Rocket,
   Server,
   Wrench,
@@ -69,6 +70,7 @@ const groups: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { to: '/providers', label: '模型服务', icon: Server, desc: 'API 端点与密钥，可被多个方案复用' },
       { to: '/tools', label: '工具', icon: Wrench, desc: '安装、配置、账号与用量' },
+      { to: '/skills', label: '技能', icon: Puzzle, desc: '各工具的 Skill 一览，一键共享给其他工具' },
       { to: '/proxies', label: '代理', icon: Globe, desc: '多组 HTTP 代理与连通性测试' },
       { to: '/workspaces', label: '工作区', icon: FolderOpen, desc: '常用项目目录' },
     ],

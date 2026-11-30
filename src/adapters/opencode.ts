@@ -115,6 +115,11 @@ export const opencode: ToolAdapter = {
     return w;
   },
 
+  skillDirs: () => [
+    { path: path.join(HOME, '.config', 'opencode', 'skills'), source: '官方文档' },
+    { path: path.join(HOME, '.claude', 'skills'), source: '官方文档（兼容 Claude Code 目录）' },
+  ],
+
   configFiles: () => [{ id: 'config', label: '全局配置 opencode.jsonc', path: CONFIG_FILE, format: 'jsonc' }],
 
   sessions: {

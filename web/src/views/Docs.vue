@@ -11,6 +11,7 @@ const toc = [
   { id: 'proxy', label: '代理' },
   { id: 'sessions', label: '会话历史' },
   { id: 'tools', label: '工具管理' },
+  { id: 'skills', label: '技能（Skills）' },
   { id: 'offline', label: '本地安装（离线）' },
   { id: 'claude', label: 'Claude Code 说明' },
   { id: 'opencode', label: 'opencode 说明' },
@@ -171,6 +172,35 @@ onUnmounted(() => observer?.disconnect());
           <li><b>账号</b>：查看登录状态；「登录」会在新窗口中由工具自己完成，aicockpit-go 不接触账号密码。</li>
           <li><b>用量</b>：Claude Code 使用 <code>ccusage</code>（首次运行需要下载），opencode 使用 <code>opencode stats</code>。</li>
         </ul>
+      </section>
+
+      <!-- 技能 -->
+      <section id="doc-skills">
+        <h2>技能（Skills）</h2>
+        <p>
+          Skill 是一个包含 <code>SKILL.md</code> 的文件夹，教编程助手完成某类任务（例如调用即梦生成图片）。各工具从各自的用户级目录读取，同一个 Skill
+          放在一个目录里，只有读取那个目录的工具能用：
+        </p>
+        <table>
+          <thead>
+            <tr><th>目录</th><th>读取它的工具</th><th>依据</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>~/.claude/skills</code></td><td>Claude Code、opencode</td><td>官方文档（opencode 兼容 Claude 目录）</td></tr>
+            <tr><td><code>~/.config/opencode/skills</code></td><td>opencode</td><td>官方文档</td></tr>
+            <tr><td><code>~/.agents/skills</code></td><td>Z Code、Z Code CLI</td><td>实测（zcode skills list）</td></tr>
+            <tr><td><code>~/.gemini/config/skills</code></td><td>Antigravity、Antigravity CLI</td><td>Antigravity 内置说明</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>共享</b>：在目标目录创建指向原文件夹的<b>目录联接</b>（不需要管理员权限）。原 Skill 升级后所有工具同步生效，不会复制出多份。</li>
+          <li><b>取消共享</b>：只删除联接，原文件夹不受影响。</li>
+          <li><b>移除</b>：把原文件夹移到 AI Cockpit 的 <code>backups\skills</code>，并删除所有指向它的联接；需要时可从备份移回。</li>
+          <li><b>导入</b>：从本地文件夹复制一个 Skill 到选定目录。</li>
+          <li><b>托管</b>：其他程序管理的 Skill（例如 Claude 云端同步到 <code>~/.claude/skills/synced</code> 的），只能查看和共享，不能移除，默认隐藏。</li>
+          <li><b>配套工具</b>：有些 Skill 需要配合命令行工具使用（如即梦 CLI），页面顶部会显示其安装版本和登录账号，可直接安装、升级、登录。安装和登录在新窗口中进行。</li>
+        </ul>
+        <p class="tip">目录对应关系由各工具适配器的 <code>skillDirs()</code> 声明，插件适配器也可以声明自己的 Skill 目录。</p>
       </section>
 
       <!-- 离线 -->

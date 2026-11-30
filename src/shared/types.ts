@@ -156,3 +156,59 @@ export interface ProviderPreset {
   opencodeEnvKey?: string;
   notes?: string;
 }
+
+// ================= 技能（Skills） =================
+
+/** 一个 Skill 目录（<目录>/<skill名>/SKILL.md）及读取它的工具 */
+export interface SkillRootView {
+  id: string;
+  /** 显示用：相对用户主目录，如 ~/.claude/skills */
+  label: string;
+  path: string;
+  exists: boolean;
+  tools: Array<{ id: string; name: string; source?: string }>;
+}
+
+/** Skill 在某个目录中的一个位置 */
+export interface SkillLocation {
+  rootId: string;
+  path: string;
+  /** 目录联接 / 符号链接（由共享产生） */
+  link: boolean;
+  linkTarget?: string;
+  /** 链接目标已不存在 */
+  broken?: boolean;
+  /** 由其他程序管理（如 Claude 云端同步的子目录），只读 */
+  managed?: string;
+}
+
+export interface SkillView {
+  /** 以实际目录区分同一个 Skill 的多个位置 */
+  key: string;
+  name: string;
+  description: string;
+  /** 实际目录（链接解析后） */
+  realPath: string | null;
+  locations: SkillLocation[];
+  /** 能读到该 Skill 的工具 id */
+  visibleTo: string[];
+  /** 关联的配套 CLI 预设 id（如即梦） */
+  cliId?: string;
+}
+
+export interface SkillCliView {
+  id: string;
+  name: string;
+  description: string;
+  homepage?: string;
+  skillNames: string[];
+  installed: boolean;
+  path?: string;
+  version?: string;
+  error?: string;
+  account?: {
+    loggedIn: boolean;
+    name?: string;
+    detail?: string;
+  };
+}

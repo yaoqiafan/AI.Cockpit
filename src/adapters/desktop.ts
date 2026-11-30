@@ -3,7 +3,7 @@ import { fileVersion, findAppExe } from '../core/apps.js';
 import { exists } from '../core/fsutil.js';
 import { exeOverride } from '../core/overrides.js';
 import { HOME } from '../core/paths.js';
-import type { ToolAdapter } from './types.js';
+import type { SkillDirSpec, ToolAdapter } from './types.js';
 
 // =========================================================
 //  桌面程序适配器工厂：检测（默认路径 / 开始菜单快捷方式 / 用户指定路径）、
@@ -21,6 +21,7 @@ interface DesktopDef {
   exeName: string;
   candidates: string[];
   defaultUseProxy: boolean;
+  skillDirs?: SkillDirSpec[];
 }
 
 function desktopApp(d: DesktopDef): ToolAdapter {
@@ -38,6 +39,7 @@ function desktopApp(d: DesktopDef): ToolAdapter {
     command: d.exeName,
     protocols: [],
     defaultUseProxy: d.defaultUseProxy,
+    skillDirs: d.skillDirs ? () => d.skillDirs! : undefined,
 
     async detect() {
       const p = await locate();
@@ -64,6 +66,8 @@ export const zcodeDesktop = desktopApp({
   exeName: 'ZCode.exe',
   candidates: [path.join(LOCAL_PROGRAMS, 'ZCode', 'ZCode.exe')],
   defaultUseProxy: false,
+  // 与 Z Code CLI 共用同一引擎
+  skillDirs: [{ path: path.join(HOME, '.agents', 'skills'), source: '与 Z Code CLI 相同（实测）' }],
 });
 
 export const antigravityApp = desktopApp({
@@ -74,4 +78,5 @@ export const antigravityApp = desktopApp({
   exeName: 'Antigravity.exe',
   candidates: [path.join(LOCAL_PROGRAMS, 'antigravity', 'Antigravity.exe')],
   defaultUseProxy: true,
+  skillDirs: [{ path: path.join(HOME, '.gemini', 'config', 'skills'), source: 'Antigravity 内置说明：全局配置 ~/.gemini/config' }],
 });

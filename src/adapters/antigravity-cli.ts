@@ -111,6 +111,8 @@ export const antigravityCli: ToolAdapter = {
     return w;
   },
 
+  skillDirs: () => [{ path: path.join(HOME, '.gemini', 'config', 'skills'), source: 'agy 内置说明：全局配置 ~/.gemini/config' }],
+
   configFiles: () => [
     { id: 'settings', label: '全局设置 settings.json', path: SETTINGS, format: 'json' },
     { id: 'mcp', label: 'MCP 服务器 mcp_config.json', path: path.join(HOME, '.gemini', 'config', 'mcp_config.json'), format: 'json' },

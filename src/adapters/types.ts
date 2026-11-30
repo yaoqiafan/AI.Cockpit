@@ -111,6 +111,17 @@ export interface ToolAdapter {
    * 会覆盖注入值的字段），返回空数组表示无问题。
    */
   checkPlan?(ctx: LaunchContext): Promise<string[]>;
+
+  /**
+   * 用户级 Skill 目录（结构为 <目录>/<skill名>/SKILL.md），供「技能」页判断
+   * 某个 Skill 能被哪些工具读到，以及共享到哪里。source 说明依据（实测 / 官方文档）。
+   */
+  skillDirs?(): SkillDirSpec[];
+}
+
+export interface SkillDirSpec {
+  path: string;
+  source?: string;
 }
 
 export function capabilitiesOf(a: ToolAdapter): Capabilities {

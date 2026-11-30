@@ -163,6 +163,8 @@ export const zcodeCli: ToolAdapter = {
     return { command: r.command, args, env: r.env };
   },
 
+  skillDirs: () => [{ path: path.join(HOME, '.agents', 'skills'), source: '实测（zcode skills list）' }],
+
   configFiles: () => [
     { id: 'setting', label: '设置 setting.json（与桌面版共用）', path: path.join(ZCODE_HOME, 'v2', 'setting.json'), format: 'json' },
     { id: 'config', label: '模型服务 config.json（可能含密钥）', path: path.join(ZCODE_HOME, 'v2', 'config.json'), format: 'json' },

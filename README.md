@@ -48,6 +48,22 @@ aicockpit-go run "Claude + DeepSeek" --cwd D:\proj   # 不开界面，直接启�
 - **访问令牌**：保存在 `runtime\token`，重启服务后不变，已打开的网页无需重新授权。
 - **卸载前**：npm 7 及以上版本卸载时不会执行清理脚本，请先运行 `aicockpit-go autostart off` 和 `aicockpit-go stop`。
 
+## 技能（Skills）
+
+界面「技能」页汇总各工具 Skill 目录（`<目录>/<名称>/SKILL.md`）里的 Skill，标出每个 Skill 能被哪些工具读到：
+
+| 目录 | 读取的工具 |
+|---|---|
+| `~/.claude/skills` | Claude Code、opencode（兼容） |
+| `~/.config/opencode/skills` | opencode |
+| `~/.agents/skills` | Z Code、Z Code CLI |
+| `~/.gemini/config/skills` | Antigravity、Antigravity CLI |
+
+- **共享**：在目标目录建一个指向原文件夹的目录联接（junction），更新一处，各工具同步生效。**取消共享**只删除联接。
+- **移除**：原文件夹移到 `backups\skills`，并清理指向它的联接。**导入**：从本地文件夹复制。
+- **配套工具**：带命令行工具的 Skill（目前是即梦 CLI `dreamina-canvas`）会显示安装版本和登录账号，可直接安装、升级和登录。预设定义在 `src/core/skill-cli.ts`。
+- 目录由适配器的 `skillDirs()` 声明，插件适配器同样适用。
+
 ## 本地安装（离线）
 
 在「工具 → 安装」中提供两种方式：
@@ -111,6 +127,8 @@ src/
     proxy.ts          代理解析与测试
     terminal.ts       新窗口启动、文件夹选择、打开浏览器
     service.ts        后台服务启停、状态、开机自启
+    skills.ts         Skill 扫描、共享（目录联接）、移除、导入
+    skill-cli.ts      Skill 配套命令行工具（即梦）
     backup.ts         原生配置文件备份/还原
     services.ts       方案启动编排、配置校验
     presets.ts        模型服务预设

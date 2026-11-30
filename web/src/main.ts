@@ -13,6 +13,7 @@ const router = createRouter({
     { path: '/providers', component: () => import('./views/Providers.vue'), meta: { title: '模型服务' } },
     { path: '/tools', component: () => import('./views/Tools.vue'), meta: { title: '工具' } },
     { path: '/tools/:id', component: () => import('./views/ToolDetail.vue'), meta: { title: '工具' } },
+    { path: '/skills', component: () => import('./views/Skills.vue'), meta: { title: '技能' } },
     { path: '/proxies', component: () => import('./views/Proxies.vue'), meta: { title: '代理' } },
     { path: '/service', component: () => import('./views/Service.vue'), meta: { title: '服务' } },
     { path: '/docs', component: () => import('./views/Docs.vue'), meta: { title: '使用文档' } },

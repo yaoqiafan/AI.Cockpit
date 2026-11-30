@@ -156,6 +156,8 @@ export const claudeCode: ToolAdapter = {
     return warns;
   },
 
+  skillDirs: () => [{ path: path.join(CLAUDE_DIR, 'skills'), source: '官方文档' }],
+
   configFiles: () => [
     { id: 'settings', label: '全局设置 settings.json', path: SETTINGS, format: 'json' },
     { id: 'claude-md', label: '全局记忆 CLAUDE.md', path: path.join(CLAUDE_DIR, 'CLAUDE.md'), format: 'markdown' },

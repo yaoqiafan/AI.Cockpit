@@ -26,6 +26,8 @@ import {
 import { loadConfig, updateConfig } from '../core/store.js';
 import { pickFile, pickFolder } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
+import { importSkill, listSkills, openSkillFolder, readSkillDoc, removeSkill, shareSkill, unshareSkill } from '../core/skills.js';
+import { installSkillCli, loginSkillCli, skillCliStatus } from '../core/skill-cli.js';
 import {
   CLI_PATH,
   LOG_FILE,
@@ -107,6 +109,44 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const info = await readServerFile();
     spawnRestartHelper(info?.pid === process.pid ? info.port : 0);
     reply.raw.once('finish', () => setTimeout(() => void shutdown(), 100));
+    return { ok: true };
+  });
+
+  // ================= 技能（Skills） =================
+  app.get('/api/skills', async () => listSkills());
+
+  app.get<{ Params: { key: string } }>('/api/skills/:key/doc', async (req) => readSkillDoc(req.params.key));
+
+  app.post<{ Params: { key: string } }>('/api/skills/:key/open', async (req) => {
+    await openSkillFolder(req.params.key);
+    return { ok: true };
+  });
+
+  app.post<{ Params: { key: string }; Body: { rootId?: unknown } }>('/api/skills/:key/share', async (req) => ({
+    path: await shareSkill(req.params.key, str(req.body?.rootId, 'rootId')),
+  }));
+
+  app.post<{ Body: { path?: unknown } }>('/api/skills/unshare', async (req) => {
+    await unshareSkill(str(req.body?.path, 'path'));
+    return { ok: true };
+  });
+
+  app.post<{ Params: { key: string } }>('/api/skills/:key/remove', async (req) => ({ backup: await removeSkill(req.params.key) }));
+
+  // 弹出文件夹选择框，把选中的 Skill 复制到指定目录
+  app.post<{ Body: { rootId?: unknown } }>('/api/skills/import', async (req) => {
+    const rootId = str(req.body?.rootId, 'rootId');
+    const src = await pickFolder();
+    if (!src) return { cancelled: true };
+    return { path: await importSkill(src, rootId) };
+  });
+
+  app.get<{ Querystring: { account?: string } }>('/api/skill-clis', async (req) => skillCliStatus(undefined, req.query.account !== '0'));
+
+  app.post<{ Params: { id: string; action: string } }>('/api/skill-clis/:id/:action', async (req) => {
+    if (req.params.action === 'install') await installSkillCli(req.params.id);
+    else if (req.params.action === 'login') await loginSkillCli(req.params.id);
+    else throw httpError(404, '未知操作');
     return { ok: true };
   });
 
