@@ -276,6 +276,11 @@ onUnmounted(() => observer?.disconnect());
           <li>用量：汇总本地数据库中最近 30 天按日期、模型的调用次数与 token 数。</li>
           <li>想在 Claude Code / opencode 中使用 GLM：添加「智谱 GLM Coding Plan」等模型服务，再建对应方案即可。</li>
         </ul>
+        <p class="tip">
+          <b>Z Code 4.x 的限制</b>：桌面版内置的 CLI 没有附带全屏终端界面（<code>@zcode/tui</code>），在终端里交互使用和恢复会话都不可用，工具详情页会显示这条提示。
+          单次提问可以用：在方案的额外参数里加 <code>--prompt "你的问题"</code>，登录也可以正常使用。新版把内置的模型服务配置移到了
+          <code>resources\config\provider</code>，驾驶舱会自动通过 <code>ZCODE_BUILTIN_PROVIDER_CONFIG_FILE</code> 环境变量把这个位置告诉 CLI。
+        </p>
       </section>
 
       <!-- 服务 -->

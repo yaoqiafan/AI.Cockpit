@@ -18,6 +18,14 @@ import type { ToolAdapter } from './types.js';
 //  数据目录 ~/.zcode：
 //   - v2/setting.json、v2/config.json（模型服务）、v2/credentials.json（登录凭据，不读取内容）
 //   - cli/db/db.sqlite：会话与用量。官方未提供会话管理命令，这里只读查询，绝不写入。
+//
+//  Z Code 4.x 的打包变化（zcode.cjs 0.18）：
+//   - 内置 Provider 配置移到了 resources\config\provider\zcode-builtin.json，
+//     而 CLI 只在 <cjs目录>\provider 和 <cjs目录>\..\..\..\..\..\config\provider 下查找，
+//     直接运行会报「无法定位 CLI ZCode Built-in Provider Config」。
+//     CLI 支持用环境变量 ZCODE_BUILTIN_PROVIDER_CONFIG_FILE 指定该文件，这里自动设置。
+//   - 全屏终端界面依赖的 @zcode/tui 包没有随桌面版打包，交互模式（含恢复会话）无法使用；
+//     单次提问 --prompt、login、doctor 等命令不受影响。
 // =========================================================
 
 const CLI_ID = 'zcode-cli';
@@ -39,7 +47,37 @@ interface Runner {
   prefix: string[];
   env: Record<string, string | null>;
   via: 'node' | 'electron';
+  /** 是否带有全屏终端界面（@zcode/tui） */
+  tui: boolean;
 }
+
+const BUILTIN_ENV = 'ZCODE_BUILTIN_PROVIDER_CONFIG_FILE';
+
+/** CLI 自己找不到内置 Provider 配置时，返回需要注入的环境变量 */
+async function builtinProviderEnv(cjs: string): Promise<Record<string, string>> {
+  if (process.env[BUILTIN_ENV]) return {};
+  const dir = path.dirname(cjs);
+  const own = [path.join(dir, 'provider', 'zcode-builtin.json'), path.resolve(dir, '../../../../../config/provider/zcode-builtin.json')];
+  for (const f of own) if (await exists(f)) return {};
+  const moved = path.resolve(dir, '../config/provider/zcode-builtin.json');
+  return (await exists(moved)) ? { [BUILTIN_ENV]: moved } : {};
+}
+
+/** 按 Node 模块解析规则，从 cjs 所在目录向上查找 node_modules/@zcode/tui */
+async function hasTui(cjs: string): Promise<boolean> {
+  let dir = path.dirname(cjs);
+  for (;;) {
+    if (await exists(path.join(dir, 'node_modules', '@zcode', 'tui', 'package.json'))) return true;
+    const up = path.dirname(dir);
+    if (up === dir) return false;
+    dir = up;
+  }
+}
+
+const NO_TUI_MSG =
+  '当前 Z Code 桌面版内置的 CLI 没有附带终端界面组件（@zcode/tui），无法在终端中交互使用（包括恢复会话）。' +
+  '请使用 Z Code 桌面版；或在 Claude Code / opencode 方案中选择「智谱 GLM Coding Plan」模型服务来使用 GLM。' +
+  '单次提问仍可用：在方案的额外参数中加入 --prompt "你的问题"。';
 
 let nodeOk: boolean | null = null;
 async function systemNodeUsable(): Promise<boolean> {
@@ -59,8 +97,10 @@ async function resolveRunner(): Promise<Runner | null> {
   zexe ??= await findZcodeExe();
   if (!cjs && zexe) cjs = path.join(path.dirname(zexe), 'resources', 'glm', 'zcode.cjs');
   if (!cjs || !(await exists(cjs))) return null;
-  if (await systemNodeUsable()) return { cjs, command: 'node', prefix: [cjs], env: {}, via: 'node' };
-  if (zexe) return { cjs, command: zexe, prefix: [cjs], env: { ELECTRON_RUN_AS_NODE: '1' }, via: 'electron' };
+  const env = await builtinProviderEnv(cjs);
+  const tui = await hasTui(cjs);
+  if (await systemNodeUsable()) return { cjs, command: 'node', prefix: [cjs], env, via: 'node', tui };
+  if (zexe) return { cjs, command: zexe, prefix: [cjs], env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, via: 'electron', tui };
   return null;
 }
 
@@ -101,7 +141,7 @@ export const zcodeCli: ToolAdapter = {
       installed: v.code === 0,
       path: `${r.cjs}（${r.via === 'node' ? '系统 Node' : 'ZCode.exe 内置运行时'}）`,
       version: v.stdout.trim().split(/\s+/).pop() || undefined,
-      error: v.code ? v.stderr.trim() : undefined,
+      error: v.code ? v.stderr.trim() : r.tui ? undefined : NO_TUI_MSG,
     };
   },
 
@@ -111,12 +151,15 @@ export const zcodeCli: ToolAdapter = {
   async buildLaunch(ctx) {
     const r = await resolveRunner();
     if (!r) throw new Error('未找到 Z Code CLI');
+    const extra = ctx.plan?.args ?? [];
+    const oneShot = extra.some((a) => a === '-p' || a === '--prompt' || a.startsWith('--prompt='));
+    if (!r.tui && !oneShot) throw new Error(NO_TUI_MSG);
     const args = [...r.prefix];
     if (ctx.resumeId) args.push('--resume', ctx.resumeId);
     else if (ctx.continueLast) args.push('--continue');
     const mode = ctx.plan?.options?.zcodeMode;
     if (typeof mode === 'string' && mode) args.push('--mode', mode);
-    args.push(...(ctx.plan?.args ?? []));
+    args.push(...extra);
     return { command: r.command, args, env: r.env };
   },
 
