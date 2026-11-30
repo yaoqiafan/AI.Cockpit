@@ -26,6 +26,16 @@ import {
 import { loadConfig, updateConfig } from '../core/store.js';
 import { pickFile, pickFolder } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
+import {
+  CLI_PATH,
+  LOG_FILE,
+  autostartStatus,
+  readServerFile,
+  setAutostart,
+  shutdown,
+  spawnRestartHelper,
+  tailLog,
+} from '../core/service.js';
 
 // 版本号唯一来源：package.json（src/server 与 dist/server 到根目录的相对层级相同）
 export const APP_VERSION: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
@@ -54,6 +64,50 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       lastWorkspace: cfg.lastWorkspace,
       defaultProxyId: cfg.defaultProxyId,
     };
+  });
+
+  // ================= 服务管理 =================
+  app.get('/api/server', async () => {
+    const info = await readServerFile();
+    const mine = info?.pid === process.pid ? info : undefined;
+    return {
+      pid: process.pid,
+      port: mine?.port,
+      version: APP_VERSION,
+      startedAt: mine?.startedAt,
+      uptimeSec: Math.round(process.uptime()),
+      mode: mine?.mode ?? 'foreground',
+      node: process.execPath,
+      nodeVersion: process.version,
+      cli: CLI_PATH,
+      appDir: APP_DIR,
+      logFile: LOG_FILE,
+      memoryMB: Math.round(process.memoryUsage().rss / 1048576),
+      autostart: await autostartStatus(),
+    };
+  });
+
+  app.put<{ Body: { enabled?: unknown } }>('/api/server/autostart', async (req) => {
+    if (typeof req.body?.enabled !== 'boolean') throw httpError(400, 'enabled 必须是布尔值');
+    return setAutostart(req.body.enabled);
+  });
+
+  app.get<{ Querystring: { lines?: string } }>('/api/server/log', async (req) => {
+    const n = Math.min(2000, Math.max(10, Number(req.query.lines) || 200));
+    return { file: LOG_FILE, text: await tailLog(n) };
+  });
+
+  // 先回复再退出，保证请求方收到响应
+  app.post('/api/server/stop', async (_req, reply) => {
+    reply.raw.once('finish', () => setTimeout(() => void shutdown(), 100));
+    return { ok: true };
+  });
+
+  app.post('/api/server/restart', async (_req, reply) => {
+    const info = await readServerFile();
+    spawnRestartHelper(info?.pid === process.pid ? info.port : 0);
+    reply.raw.once('finish', () => setTimeout(() => void shutdown(), 100));
+    return { ok: true };
   });
 
   // ================= 工具 =================

@@ -29,12 +29,24 @@ npm install -g aicockpit-go --registry http://101.43.39.163/
 ## 使用
 
 ```bash
-aicockpit-go                 # 启动服务并打开浏览器（已在运行则直接打开）
-aicockpit-go ui --port 18000 --no-open
+aicockpit-go                 # 打开界面（服务未运行时先在后台启动）
+aicockpit-go start           # 后台启动服务（无窗口，关闭终端不影响）
+aicockpit-go stop            # 停止服务
+aicockpit-go restart         # 重启服务
+aicockpit-go status          # 查看服务状态与开机自启状态
+aicockpit-go autostart on    # 开启开机自启（off 关闭）
+aicockpit-go ui              # 在当前窗口前台运行，关闭窗口即退出（调试用）
 aicockpit-go run "Claude + DeepSeek" --cwd D:\proj   # 不开界面，直接启动方案
 ```
 
-工具总是在**新的控制台窗口**中启动，服务本身只负责管理。完整使用说明见界面左侧的「使用文档」。
+管理服务在后台运行，工具总是在**新的控制台窗口**中启动。界面左侧「服务」页可以查看状态、开关开机自启、重启、停止和查看日志。完整使用说明见「使用文档」。
+
+## 服务与开机自启
+
+- **安装后默认开启**：`npm i -g` 安装后，postinstall 钩子自动开启开机自启并在后台启动服务；升级时会重启旧服务以加载新版本。安装前设置 `AICOCKPIT_NO_AUTOSTART=1` 可跳过。只对 Windows 上的全局安装生效，本地开发时 `npm install` 不受影响。
+- **实现方式**：在 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入 `AICockpit`，指向 `wscript.exe` 和数据目录下的 `autostart.js`，后者以隐藏窗口执行 `node cli.js start`。不需要管理员权限，登录时不会弹出控制台窗口；node 或程序已被删除时，启动器什么也不做。升级 Node 或移动安装目录后，下次启动服务时会自动修正启动项。
+- **访问令牌**：保存在 `runtime\token`，重启服务后不变，已打开的网页无需重新授权。
+- **卸载前**：npm 7 及以上版本卸载时不会执行清理脚本，请先运行 `aicockpit-go autostart off` 和 `aicockpit-go stop`。
 
 ## 本地安装（离线）
 
@@ -98,6 +110,7 @@ src/
     secrets.ts        DPAPI 加密 API Key
     proxy.ts          代理解析与测试
     terminal.ts       新窗口启动、文件夹选择、打开浏览器
+    service.ts        后台服务启停、状态、开机自启
     backup.ts         原生配置文件备份/还原
     services.ts       方案启动编排、配置校验
     presets.ts        模型服务预设
@@ -112,6 +125,7 @@ src/
   shared/types.ts     前后端共享类型
 web/                  Vue 3 + Vite + Tailwind v4
 scripts/publish.mjs   发布脚本
+scripts/postinstall.mjs  全局安装后开启自启并启动服务
 examples/             适配器插件示例
 ```
 
@@ -121,7 +135,9 @@ examples/             适配器插件示例
 
 - `config.json`：代理、模型服务（Key 为 DPAPI 密文）、方案、工作区
 - `backups\<工具>\<文件>\`：原生配置文件的自动备份（每个保留 30 份）
-- `runtime\`：运行时文件（服务端口/token、Claude 运行时 settings）
+- `runtime\`：运行时文件（运行中实例信息 `server.json`、访问令牌 `token`、Claude 运行时 settings）
+- `logs\server.log`：后台服务日志（超过 1 MB 时轮转为 `server.old.log`）
+- `autostart.js`：开机自启启动器（开启自启时生成）
 - `adapters\`：用户插件
 
 ## 各工具的接入方式

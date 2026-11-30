@@ -16,6 +16,7 @@ const toc = [
   { id: 'opencode', label: 'opencode 说明' },
   { id: 'agy', label: 'Antigravity 说明' },
   { id: 'zcode', label: 'Z Code / GLM 说明' },
+  { id: 'service', label: '服务与开机自启' },
   { id: 'cli', label: '命令行' },
   { id: 'plugin', label: '接入新工具（插件）' },
   { id: 'data', label: '数据与安全' },
@@ -80,7 +81,10 @@ onUnmounted(() => observer?.disconnect());
           </li>
           <li><b>创建方案</b>：「<RouterLink to="/plans">方案</RouterLink>」中组合工具 + 模型服务 + 模型，保存后在「驾驶舱」一键启动。</li>
         </ol>
-        <p class="tip">工具总是在<b>新的控制台窗口</b>中启动；关闭网页不影响已启动的工具，关闭 aicockpit-go 的控制台窗口才会停止管理服务。</p>
+        <p class="tip">
+          管理服务在<b>后台</b>运行（没有窗口），关闭终端和网页都不影响；工具总是在<b>新的控制台窗口</b>中启动。服务的启停与开机自启见
+          <a @click="go('service')">服务与开机自启</a>。
+        </p>
       </section>
 
       <!-- 核心概念 -->
@@ -274,12 +278,34 @@ onUnmounted(() => observer?.disconnect());
         </ul>
       </section>
 
+      <!-- 服务 -->
+      <section id="doc-service">
+        <h2>服务与开机自启</h2>
+        <p>
+          aicockpit-go 由一个本机后台服务提供网页界面。服务没有窗口，关闭终端不会停止它；在「<RouterLink to="/service">服务</RouterLink>」页可以查看状态、
+          开关开机自启、重启、停止和查看日志，也可以用命令行管理。
+        </p>
+        <ul>
+          <li><b>开机自启</b>：<code>npm i -g</code> 安装后默认开启。写入当前用户的启动项（<code>HKCU\…\Run</code>），登录 Windows 后隐藏启动，不需要管理员权限。</li>
+          <li><b>安装 / 升级</b>：全局安装后会自动在后台启动服务；升级时会重启旧服务以加载新版本。不想自动开启时，安装前设置环境变量 <code>AICOCKPIT_NO_AUTOSTART=1</code>。</li>
+          <li><b>访问令牌</b>：令牌保存在数据目录中，重启服务后不变，已打开的网页刷新即可继续使用。</li>
+          <li><b>前台运行</b>：<code>aicockpit-go ui</code> 在当前窗口运行服务，输出直接显示在窗口中，关闭窗口即停止，适合排查问题。</li>
+          <li><b>卸载前</b>：npm 卸载时不会执行清理脚本，请先运行 <code>aicockpit-go autostart off</code> 和 <code>aicockpit-go stop</code>。</li>
+        </ul>
+        <p class="tip">服务停止后网页无法再启动它，需要在终端运行 <code>aicockpit-go</code>。</p>
+      </section>
+
       <!-- CLI -->
       <section id="doc-cli">
         <h2>命令行</h2>
-        <pre>aicockpit-go                      启动服务并打开浏览器（已在运行则直接打开）
+        <pre>aicockpit-go                      打开界面（服务未运行时先在后台启动）
+aicockpit-go start                在后台启动服务（--port 指定端口，--open 同时打开浏览器）
+aicockpit-go stop                 停止服务
+aicockpit-go restart              重启服务
+aicockpit-go status               查看服务状态与开机自启状态
+aicockpit-go autostart on|off     开启 / 关闭开机自启
+aicockpit-go ui                   在当前窗口前台运行（关闭窗口即退出，用于调试）
 aicockpit-go ui --port 18000      指定端口（默认 17860，被占用时自动换）
-aicockpit-go ui --no-open         不自动打开浏览器
 aicockpit-go run "方案名"          不开界面，直接在新窗口启动方案
 aicockpit-go run "方案名" --cwd D:\proj
 aicockpit-go --version</pre>

@@ -85,7 +85,8 @@ $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
 if ($f.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($f.SelectedPath) }
 $owner.Dispose()
 `;
-    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: false });
+    // 后台服务没有控制台，PowerShell 会新建一个控制台窗口；-WindowStyle Hidden 将其隐藏（对话框本身不受影响）
+    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: false });
     let out = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => (out += d));
@@ -113,7 +114,8 @@ $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
 if ($d.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($d.FileName) }
 $owner.Dispose()
 `;
-    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { windowsHide: false });
+    // 后台服务没有控制台，PowerShell 会新建一个控制台窗口；-WindowStyle Hidden 将其隐藏（对话框本身不受影响）
+    const child = spawn('powershell.exe', ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: false });
     let out = '';
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (d) => (out += d));

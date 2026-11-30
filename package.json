@@ -7,7 +7,8 @@
     "aicockpit-go": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "scripts/postinstall.mjs"
   ],
   "publishConfig": {
     "registry": "http://101.43.39.163/"
@@ -22,6 +23,7 @@
     "build:server": "tsc -p tsconfig.json",
     "build:web": "vue-tsc --noEmit -p web/tsconfig.json && vite build --config web/vite.config.ts",
     "start": "node dist/cli.js",
+    "postinstall": "node scripts/postinstall.mjs",
     "prepublishOnly": "npm run build",
     "release": "node scripts/publish.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && vue-tsc --noEmit -p web/tsconfig.json"

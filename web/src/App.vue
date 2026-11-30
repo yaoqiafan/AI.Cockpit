@@ -11,13 +11,14 @@ import {
   History,
   Info,
   Menu,
+  Power,
   Rocket,
   Server,
   Wrench,
   X,
   XCircle,
 } from 'lucide-vue-next';
-import { toasts } from './api';
+import { get, toasts } from './api';
 import { refreshAll, store } from './store';
 
 const route = useRoute();
@@ -73,8 +74,11 @@ const groups: Array<{ title: string; items: NavItem[] }> = [
     ],
   },
   {
-    title: '帮助',
-    items: [{ to: '/docs', label: '使用文档', icon: BookOpen, desc: '功能说明、离线安装与插件开发' }],
+    title: '系统',
+    items: [
+      { to: '/service', label: '服务', icon: Power, desc: '服务状态、开机自启、重启与停止' },
+      { to: '/docs', label: '使用文档', icon: BookOpen, desc: '功能说明、离线安装与插件开发' },
+    ],
   },
 ];
 
@@ -85,6 +89,18 @@ function active(to: string) {
 const current = computed(() => groups.flatMap((g) => g.items).find((n) => active(n.to)));
 
 const toastIcon = { ok: CheckCircle2, err: XCircle, info: Info } as const;
+
+// 侧栏底部的服务状态：每 10 秒探测一次
+const alive = ref(true);
+async function probe() {
+  try {
+    await get('/ping');
+    alive.value = true;
+  } catch {
+    alive.value = false;
+  }
+}
+setInterval(probe, 10000);
 
 onMounted(async () => {
   try {
@@ -147,12 +163,15 @@ onMounted(async () => {
         </div>
       </nav>
 
-      <div class="border-t border-line px-5 py-3 font-mono text-xs text-ink-3">
+      <RouterLink to="/service" class="block border-t border-line px-5 py-3 font-mono text-xs text-ink-3 hover:text-ink-2" @click="navOpen = false">
         <div class="flex items-center gap-2">
-          <span class="size-1.5 rounded-full bg-ok shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
-          本地服务运行中
+          <span
+            class="size-1.5 rounded-full"
+            :class="alive ? 'bg-ok shadow-[0_0_6px_rgba(52,211,153,0.9)]' : 'bg-bad shadow-[0_0_6px_rgba(248,113,113,0.9)]'"
+          />
+          {{ alive ? '本地服务运行中' : '无法连接本地服务' }}
         </div>
-      </div>
+      </RouterLink>
     </aside>
     <div v-if="navOpen" class="fixed inset-0 z-20 bg-black/60 backdrop-blur-sm md:hidden" @click="navOpen = false" />
 

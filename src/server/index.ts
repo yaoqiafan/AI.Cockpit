@@ -1,18 +1,13 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { exists, writeFileAtomic } from '../core/fsutil.js';
 import { SERVER_FILE } from '../core/paths.js';
-import { registerRoutes } from './routes.js';
+import { getToken, shutdown, type ServerInfo } from '../core/service.js';
+import { APP_VERSION, registerRoutes } from './routes.js';
 
-export interface ServerInfo {
-  port: number;
-  token: string;
-  pid: number;
-}
+export { findRunningServer, type ServerInfo } from '../core/service.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,9 +19,9 @@ async function webRoot(): Promise<string | null> {
   return null;
 }
 
-export async function startServer(opts: { port: number; dev?: boolean }): Promise<ServerInfo> {
-  // 开发模式用固定 token，方便 vite dev server 代理
-  const token = opts.dev ? 'dev' : crypto.randomBytes(24).toString('hex');
+export async function startServer(opts: { port: number; dev?: boolean; background?: boolean }): Promise<ServerInfo> {
+  // 开发模式用固定 token，方便 vite dev server 代理；正式运行用持久化 token，重启后网页无需重新打开
+  const token = opts.dev ? 'dev' : await getToken();
   const app = Fastify({ logger: false, bodyLimit: 5 * 1024 * 1024 });
 
   // ---- 安全：仅接受本机 Host（防 DNS rebinding）+ API 需要 token ----
@@ -68,33 +63,19 @@ export async function startServer(opts: { port: number; dev?: boolean }): Promis
   const addr = app.server.address();
   if (addr && typeof addr === 'object') port = addr.port;
 
-  const info: ServerInfo = { port, token, pid: process.pid };
+  const info: ServerInfo = {
+    port,
+    token,
+    pid: process.pid,
+    startedAt: Date.now(),
+    version: APP_VERSION,
+    mode: opts.background ? 'background' : 'foreground',
+  };
   await writeFileAtomic(SERVER_FILE, JSON.stringify(info));
 
-  const cleanup = async () => {
-    try {
-      const cur = JSON.parse(await fs.readFile(SERVER_FILE, 'utf8')) as ServerInfo;
-      if (cur.pid === process.pid) await fs.unlink(SERVER_FILE);
-    } catch {
-      /* ignore */
-    }
-    process.exit(0);
-  };
-  process.once('SIGINT', cleanup);
-  process.once('SIGTERM', cleanup);
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+  // 关闭控制台窗口时（前台模式）
+  process.once('SIGHUP', shutdown);
   return info;
-}
-
-/** 已有实例在运行时返回其信息，用于单实例复用 */
-export async function findRunningServer(): Promise<ServerInfo | null> {
-  try {
-    const info = JSON.parse(await fs.readFile(SERVER_FILE, 'utf8')) as ServerInfo;
-    const res = await fetch(`http://127.0.0.1:${info.port}/api/ping`, {
-      headers: { 'x-cockpit-token': info.token },
-      signal: AbortSignal.timeout(1500),
-    });
-    return res.ok ? info : null;
-  } catch {
-    return null;
-  }
 }

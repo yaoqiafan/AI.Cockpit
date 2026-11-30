@@ -14,6 +14,7 @@ const router = createRouter({
     { path: '/tools', component: () => import('./views/Tools.vue'), meta: { title: '工具' } },
     { path: '/tools/:id', component: () => import('./views/ToolDetail.vue'), meta: { title: '工具' } },
     { path: '/proxies', component: () => import('./views/Proxies.vue'), meta: { title: '代理' } },
+    { path: '/service', component: () => import('./views/Service.vue'), meta: { title: '服务' } },
     { path: '/docs', component: () => import('./views/Docs.vue'), meta: { title: '使用文档' } },
     { path: '/workspaces', component: () => import('./views/Workspaces.vue'), meta: { title: '工作区' } },
   ],
