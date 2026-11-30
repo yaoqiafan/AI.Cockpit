@@ -1,0 +1,120 @@
+@import 'tailwindcss';
+
+/* 工业风深色主题：深蓝灰底 + 青色强调 + 琥珀色警示 */
+@theme {
+  --color-base: #090b10;
+  --color-panel: #10141b;
+  --color-panel-2: #161b24;
+  --color-panel-3: #1c2330;
+  --color-line: #222a36;
+  --color-line-2: #2e3847;
+  --color-ink: #e8eef5;
+  --color-ink-2: #a3b0bf;
+  --color-ink-3: #6b7889;
+  --color-accent: #22d3ee;
+  --color-accent-2: #818cf8;
+  --color-accent-ink: #03161b;
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #f87171;
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', 'JetBrains Mono', Consolas, 'Microsoft YaHei UI', monospace;
+}
+
+/* 根字号由顶栏的字号切换设置（data-size），所有字号都用 rem，整体随之缩放 */
+html {
+  font-size: 16px;
+  color-scheme: dark;
+}
+html[data-size='s'] {
+  font-size: 14px;
+}
+html[data-size='l'] {
+  font-size: 18px;
+}
+body {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, color-mix(in srgb, var(--color-accent) 7%, transparent), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, color-mix(in srgb, var(--color-accent-2) 6%, transparent), transparent 60%),
+    var(--color-base);
+  background-attachment: fixed;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-2) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--color-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+
+/* lucide 图标默认 24px，统一按字号缩放 */
+.lucide {
+  width: 1.1em;
+  height: 1.1em;
+  flex-shrink: 0;
+  stroke-width: 2;
+}
+
+/* Tailwind v4：自定义组件类用 @utility 定义，才能互相 @apply */
+@utility panel {
+  @apply rounded-xl border border-line bg-panel/85 shadow-[0_1px_0_0_rgba(255,255,255,0.03)_inset,0_8px_24px_-12px_rgba(0,0,0,0.6)] backdrop-blur-sm;
+}
+@utility card-hover {
+  @apply transition-[border-color,transform,box-shadow] duration-200 hover:-translate-y-px hover:border-line-2
+    hover:shadow-[0_12px_32px_-14px_rgba(34,211,238,0.25)];
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-3 py-1.5 text-[0.9375rem] whitespace-nowrap
+    text-ink transition-colors hover:border-accent/60 hover:bg-panel-3 hover:text-accent disabled:pointer-events-none disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply btn border-transparent bg-gradient-to-b from-cyan-300 to-accent font-semibold text-accent-ink
+    shadow-[0_6px_18px_-8px_rgba(34,211,238,0.7)] hover:border-transparent hover:from-cyan-200 hover:to-cyan-300 hover:text-accent-ink;
+}
+@utility btn-danger {
+  @apply btn hover:border-bad/60 hover:bg-bad/10 hover:text-bad;
+}
+@utility btn-ghost {
+  @apply btn border-transparent bg-transparent hover:border-line-2 hover:bg-panel-2;
+}
+@utility btn-sm {
+  @apply gap-1! rounded-md! px-2! py-1! text-[0.8125rem]!;
+}
+@utility input {
+  @apply w-full rounded-lg border border-line-2 bg-base/70 px-3 py-1.5 text-[0.9375rem] text-ink transition-colors outline-none
+    placeholder:text-ink-3 hover:border-line-2 focus:border-accent focus:ring-2 focus:ring-accent/20;
+}
+@utility label {
+  @apply mb-1.5 block text-[0.8125rem] font-medium tracking-wide text-ink-2;
+}
+@utility tag {
+  @apply inline-flex items-center gap-1 rounded-md border px-1.5 py-px font-mono text-[0.8125rem] leading-5;
+}
+@utility sec-title {
+  @apply flex items-center gap-2 font-mono text-[0.8125rem] font-semibold tracking-[0.16em] text-ink-3 uppercase;
+}
+@utility icon-tile {
+  @apply grid size-10 shrink-0 place-items-center rounded-lg border border-line-2 bg-panel-2 text-accent;
+}
+@utility dot {
+  @apply relative inline-block size-2.5 shrink-0 rounded-full;
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--color-accent);
+  width: 1rem;
+  height: 1rem;
+}

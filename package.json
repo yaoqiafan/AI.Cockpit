@@ -1,0 +1,45 @@
+{
+  "name": "aicockpit-go",
+  "version": "0.1.0",
+  "description": "AI 编程工具统一驾驶舱：Claude Code / opencode / … 的安装、配置、会话、账号、模型服务与代理管理（本地 Web 界面）",
+  "type": "module",
+  "bin": {
+    "aicockpit-go": "dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:server": "tsx watch src/cli.ts ui --dev --no-open",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "npm run build:server && npm run build:web",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vue-tsc --noEmit -p web/tsconfig.json && vite build --config web/vite.config.ts",
+    "start": "node dist/cli.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && vue-tsc --noEmit -p web/tsconfig.json"
+  },
+  "author": "Ethen-Ge",
+  "license": "ISC",
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.8",
+    "jsonc-parser": "^3.3.1",
+    "undici": "^8.14.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "lucide-vue-next": "^1.0.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.15",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0",
+    "vue": "^3.5.46",
+    "vue-router": "^5.5.3",
+    "vue-tsc": "^3.3.14"
+  }
+}

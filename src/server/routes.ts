@@ -1,0 +1,470 @@
+import type { FastifyInstance } from 'fastify';
+import { PROTOCOLS, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
+import { adapterLoadErrors, allAdapters, getAdapter, loadAdapters } from '../adapters/registry.js';
+import { capabilitiesOf } from '../adapters/types.js';
+import { listBackups, readBackup, restoreBackup } from '../core/backup.js';
+import { clearWhichCache } from '../core/exec.js';
+import { exists, newId } from '../core/fsutil.js';
+import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
+import { PROVIDER_PRESETS } from '../core/presets.js';
+import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
+import { mask, protect } from '../core/secrets.js';
+import {
+  checkLaunch,
+  findConfigFile,
+  httpError,
+  launch,
+  localInstallCommand,
+  statSafe,
+  providerView,
+  readConfigFile,
+  runToolCommand,
+  writeConfigFile,
+  type LaunchRequest,
+} from '../core/services.js';
+import { loadConfig, updateConfig } from '../core/store.js';
+import { pickFile, pickFolder } from '../core/terminal.js';
+import { exeOverride } from '../core/overrides.js';
+
+export const APP_VERSION = '0.1.0';
+
+type Body<T> = { Body: T };
+type Id = { Params: { id: string } };
+
+function str(v: unknown, field: string, required = true): string {
+  if (v === undefined || v === null || v === '') {
+    if (required) throw httpError(400, `缺少字段: ${field}`);
+    return '';
+  }
+  if (typeof v !== 'string') throw httpError(400, `字段 ${field} 必须是字符串`);
+  return v.trim();
+}
+
+export async function registerRoutes(app: FastifyInstance): Promise<void> {
+  // ================= 总览 =================
+  app.get('/api/state', async () => {
+    const cfg = await loadConfig();
+    return {
+      version: APP_VERSION,
+      appDir: APP_DIR,
+      pluginDir: PLUGIN_DIR,
+      pluginErrors: adapterLoadErrors(),
+      lastWorkspace: cfg.lastWorkspace,
+      defaultProxyId: cfg.defaultProxyId,
+    };
+  });
+
+  // ================= 工具 =================
+  app.get<{ Querystring: { detect?: string } }>('/api/tools', async (req) => {
+    if (req.query.detect) clearWhichCache();
+    return Promise.all(
+      allAdapters().map(async ({ adapter: a, builtin }): Promise<ToolView> => {
+        const view: ToolView = {
+          id: a.id,
+          name: a.name,
+          kind: a.kind,
+          description: a.description,
+          homepage: a.homepage,
+          protocols: a.protocols,
+          capabilities: capabilitiesOf(a),
+          builtin,
+          command: a.command,
+          defaultUseProxy: a.defaultUseProxy ?? true,
+          exeOverride: exeOverride(a.id),
+          localInstallTypes: a.localInstallTypes ?? [],
+        };
+        if (req.query.detect) {
+          try {
+            view.detect = await a.detect();
+          } catch (e) {
+            view.detect = { installed: false, error: (e as Error).message };
+          }
+        }
+        return view;
+      }),
+    );
+  });
+
+  app.post('/api/tools/reload', async () => {
+    await loadAdapters();
+    return { ok: true, errors: adapterLoadErrors() };
+  });
+
+  app.post<{ Params: { id: string; action: string } }>('/api/tools/:id/:action(install|update|login)', async (req) => {
+    const a = getAdapter(req.params.id);
+    const action = req.params.action;
+    const cmd = await (action === 'install' ? a.installCommand?.() : action === 'update' ? a.updateCommand?.() : a.accounts?.loginCommand());
+    if (!cmd) throw httpError(400, `${a.name} 不支持该操作`);
+    const label = { install: '安装', update: '更新', login: '登录' }[action];
+    await runToolCommand(a, cmd, `${a.name} ${label}`);
+    return { ok: true };
+  });
+
+  // ---- 本地安装 / 可执行文件路径 ----
+  app.post<{ Params: { id: string }; Body: { file: string } }>('/api/tools/:id/local-install', async (req) => {
+    const a = getAdapter(req.params.id);
+    const file = str(req.body?.file, 'file').replace(/^"(.*)"$/, '$1');
+    const cmd = await localInstallCommand(a, file);
+    await runToolCommand(a, cmd, `${a.name} 本地安装`);
+    return { ok: true, command: [cmd.command, ...cmd.args].join(' ') };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tools/:id/pick-installer', async (req) => {
+    const a = getAdapter(req.params.id);
+    return { path: await pickFile(a.localInstallTypes ?? [], `${a.name} - select installer`) };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/tools/:id/pick-exe', async (req) => {
+    const a = getAdapter(req.params.id);
+    return { path: await pickFile(a.id === 'zcode-cli' ? ['.exe', '.cjs'] : ['.exe', '.cmd', '.bat'], `${a.name} - select executable`) };
+  });
+
+  /** 设置/清除可执行文件路径覆盖（exePath 为空表示清除，恢复走 PATH） */
+  app.put<{ Params: { id: string }; Body: { exePath?: string } }>('/api/tools/:id/override', async (req) => {
+    const a = getAdapter(req.params.id);
+    const p = (req.body?.exePath ?? '').trim().replace(/^"(.*)"$/, '$1');
+    if (p) {
+      const st = await statSafe(p);
+      if (!st?.isFile()) throw httpError(400, `文件不存在: ${p}`);
+      if (!/\.(exe|cmd|bat|cjs|mjs|js)$/i.test(p)) throw httpError(400, '请选择 .exe / .cmd / .bat（或 Node 脚本 .cjs/.mjs/.js）');
+    }
+    await updateConfig((cfg) => {
+      cfg.toolOverrides ??= {};
+      if (p) cfg.toolOverrides[a.id] = { exePath: p };
+      else delete cfg.toolOverrides[a.id];
+    });
+    clearWhichCache();
+    try {
+      return { ok: true, detect: await a.detect() };
+    } catch (e) {
+      return { ok: true, detect: { installed: false, error: (e as Error).message } };
+    }
+  });
+
+  // ---- 原生配置文件 ----
+  app.get<Id>('/api/tools/:id/configs', async (req) => {
+    const a = getAdapter(req.params.id);
+    const files = a.configFiles?.() ?? [];
+    return Promise.all(files.map(async (f) => ({ ...f, exists: await exists(f.path) })));
+  });
+
+  app.get<{ Params: { id: string; fileId: string } }>('/api/tools/:id/configs/:fileId', async (req) => {
+    const a = getAdapter(req.params.id);
+    const f = findConfigFile(a, req.params.fileId);
+    return { ...f, ...(await readConfigFile(f)) };
+  });
+
+  app.put<{ Params: { id: string; fileId: string }; Body: { content: string } }>('/api/tools/:id/configs/:fileId', async (req) => {
+    const a = getAdapter(req.params.id);
+    const f = findConfigFile(a, req.params.fileId);
+    const backup = await writeConfigFile(a.id, f, String(req.body?.content ?? ''));
+    return { ok: true, backup };
+  });
+
+  app.get<{ Params: { id: string; fileId: string } }>('/api/tools/:id/configs/:fileId/backups', async (req) => {
+    const a = getAdapter(req.params.id);
+    findConfigFile(a, req.params.fileId);
+    return listBackups(a.id, req.params.fileId);
+  });
+
+  app.get<{ Params: { id: string; fileId: string; name: string } }>('/api/tools/:id/configs/:fileId/backups/:name', async (req) => {
+    const a = getAdapter(req.params.id);
+    findConfigFile(a, req.params.fileId);
+    return { content: await readBackup(a.id, req.params.fileId, req.params.name) };
+  });
+
+  app.post<{ Params: { id: string; fileId: string; name: string } }>(
+    '/api/tools/:id/configs/:fileId/backups/:name/restore',
+    async (req) => {
+      const a = getAdapter(req.params.id);
+      const f = findConfigFile(a, req.params.fileId);
+      await restoreBackup(a.id, f.id, req.params.name, f.path);
+      return { ok: true };
+    },
+  );
+
+  // ---- 会话 ----
+  app.get<{ Params: { id: string }; Querystring: { cwd?: string } }>('/api/tools/:id/sessions', async (req) => {
+    const a = getAdapter(req.params.id);
+    if (!a.sessions) throw httpError(400, `${a.name} 不支持会话管理`);
+    const cfg = await loadConfig();
+    return a.sessions.list({ cwd: req.query.cwd || undefined, workspaces: cfg.workspaces.map((w) => w.path) });
+  });
+
+  app.delete<{ Params: { id: string; sid: string }; Querystring: { cwd?: string } }>('/api/tools/:id/sessions/:sid', async (req) => {
+    const a = getAdapter(req.params.id);
+    if (!a.sessions?.remove) throw httpError(400, `${a.name} 不支持删除会话，请在该工具内删除`);
+    await a.sessions.remove(req.params.sid, { id: req.params.sid, title: '', updated: 0, cwd: req.query.cwd });
+    return { ok: true };
+  });
+
+  /** 批量删除（清理旧会话）：逐个删除，单个失败不中断，返回成功数与失败明细 */
+  app.post<{ Params: { id: string }; Body: { items: Array<{ id: string; cwd?: string }> } }>(
+    '/api/tools/:id/sessions/delete-batch',
+    async (req) => {
+      const a = getAdapter(req.params.id);
+      const remove = a.sessions?.remove;
+      if (!remove) throw httpError(400, `${a.name} 不支持删除会话，请在该工具内删除`);
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      let ok = 0;
+      const failed: Array<{ id: string; error: string }> = [];
+      for (const it of items) {
+        try {
+          await remove(String(it.id), { id: String(it.id), title: '', updated: 0, cwd: it.cwd });
+          ok++;
+        } catch (e) {
+          failed.push({ id: String(it.id), error: (e as Error).message });
+        }
+      }
+      return { ok, failed };
+    },
+  );
+
+  // ---- 账号 / 用量 / 模型 ----
+  app.get<Id>('/api/tools/:id/accounts', async (req) => {
+    const a = getAdapter(req.params.id);
+    if (!a.accounts) throw httpError(400, `${a.name} 不支持账号管理`);
+    return a.accounts.status();
+  });
+
+  app.get<Id>('/api/tools/:id/usage', async (req) => {
+    const a = getAdapter(req.params.id);
+    if (!a.usage) throw httpError(400, `${a.name} 不支持用量统计`);
+    return { text: await a.usage() };
+  });
+
+  app.get<Id>('/api/tools/:id/models', async (req) => {
+    const a = getAdapter(req.params.id);
+    return a.listModels ? a.listModels() : [];
+  });
+
+  // ================= 启动 =================
+  app.post<Body<LaunchRequest & { planId?: string }>>('/api/launch', async (req) => {
+    const body = req.body ?? ({} as LaunchRequest);
+    const cfg = await loadConfig();
+    const plan = body.planId ? cfg.plans.find((p) => p.id === body.planId) : undefined;
+    if (body.planId && !plan) throw httpError(404, '方案不存在');
+    const r = await launch({ ...body, plan, toolId: plan?.toolId ?? str(body.toolId, 'toolId') });
+    if (r.cwd !== cfg.lastWorkspace) await updateConfig((c) => void (c.lastWorkspace = r.cwd));
+    return r;
+  });
+
+  app.post<Body<{ planId: string; cwd?: string }>>('/api/launch/check', async (req) => {
+    const cfg = await loadConfig();
+    const plan = cfg.plans.find((p) => p.id === req.body?.planId);
+    if (!plan) throw httpError(404, '方案不存在');
+    return { warnings: await checkLaunch({ plan, toolId: plan.toolId, cwd: req.body.cwd }) };
+  });
+
+  // ================= 模型服务 =================
+  app.get('/api/provider-presets', async () => PROVIDER_PRESETS);
+
+  app.get('/api/providers', async () => {
+    const cfg = await loadConfig();
+    return cfg.providers.map(providerView);
+  });
+
+  /** 新建/更新共用：apiKey 为 undefined 表示不改，空字符串表示清除 */
+  async function upsertProvider(id: string | undefined, body: Partial<ProviderRecord> & { apiKey?: string }) {
+    const enc = body.apiKey === undefined ? undefined : body.apiKey === '' ? null : await protect(body.apiKey.trim());
+    return updateConfig(async (cfg) => {
+      let p = id ? cfg.providers.find((x) => x.id === id) : undefined;
+      if (id && !p) throw httpError(404, '模型服务不存在');
+      if (!p) {
+        p = { id: newId('pv_'), name: '', endpoints: {}, models: [], useProxy: false };
+        cfg.providers.push(p);
+      }
+      p.name = str(body.name ?? p.name, 'name');
+      p.presetId = body.presetId ?? p.presetId;
+      if (body.endpoints) {
+        p.endpoints = {};
+        for (const k of PROTOCOLS) {
+          const v = body.endpoints[k]?.trim();
+          if (v) p.endpoints[k] = v.replace(/\/+$/, '');
+        }
+      }
+      if (body.models) p.models = body.models.map((m) => m.trim()).filter(Boolean);
+      if (body.useProxy !== undefined) p.useProxy = !!body.useProxy;
+      if (body.opencodeProviderId !== undefined) p.opencodeProviderId = body.opencodeProviderId.trim() || undefined;
+      if (body.opencodeEnvKey !== undefined) p.opencodeEnvKey = body.opencodeEnvKey.trim() || undefined;
+      if (body.notes !== undefined) p.notes = body.notes;
+      if (enc === null) {
+        delete p.apiKeyEnc;
+        delete p.apiKeyHint;
+      } else if (enc) {
+        p.apiKeyEnc = enc;
+        p.apiKeyHint = mask(body.apiKey!.trim());
+      }
+      return providerView(p);
+    });
+  }
+
+  app.post<Body<Partial<ProviderRecord> & { apiKey?: string }>>('/api/providers', async (req) => upsertProvider(undefined, req.body ?? {}));
+  app.put<Id & Body<Partial<ProviderRecord> & { apiKey?: string }>>('/api/providers/:id', async (req) =>
+    upsertProvider(req.params.id, req.body ?? {}),
+  );
+
+  app.delete<Id>('/api/providers/:id', async (req) =>
+    updateConfig((cfg) => {
+      const used = cfg.plans.filter((p) => p.providerId === req.params.id).map((p) => p.name);
+      if (used.length) throw httpError(400, `仍被方案使用: ${used.join('、')}`);
+      cfg.providers = cfg.providers.filter((p) => p.id !== req.params.id);
+      return { ok: true };
+    }),
+  );
+
+  app.post<Id>('/api/providers/:id/test', async (req) => {
+    const cfg = await loadConfig();
+    const p = cfg.providers.find((x) => x.id === req.params.id);
+    if (!p) throw httpError(404, '模型服务不存在');
+    const proxy = resolveProxy(cfg, 'auto', p);
+    const results: Record<string, unknown> = {};
+    for (const [proto, url] of Object.entries(p.endpoints)) {
+      if (url) results[proto] = { url, ...(await testUrl(url, proxy)) };
+    }
+    return { proxy: proxy?.name ?? '直连', results };
+  });
+
+  // ================= 方案 =================
+  app.get('/api/plans', async () => (await loadConfig()).plans);
+
+  function normalizePlan(body: Partial<Plan>, base?: Plan): Plan {
+    const toolId = str(body.toolId ?? base?.toolId, 'toolId');
+    getAdapter(toolId);
+    return {
+      id: base?.id ?? newId('pl_'),
+      name: str(body.name ?? base?.name, 'name'),
+      toolId,
+      providerId: body.providerId || undefined,
+      model: body.model?.trim() || undefined,
+      smallModel: body.smallModel?.trim() || undefined,
+      proxy: body.proxy || 'auto',
+      workspace: body.workspace?.trim() || undefined,
+      args: Array.isArray(body.args) ? body.args.map(String).filter(Boolean) : [],
+      options: body.options ?? {},
+    };
+  }
+
+  app.post<Body<Partial<Plan>>>('/api/plans', async (req) =>
+    updateConfig((cfg) => {
+      const p = normalizePlan(req.body ?? {});
+      cfg.plans.push(p);
+      return p;
+    }),
+  );
+
+  app.put<Id & Body<Partial<Plan>>>('/api/plans/:id', async (req) =>
+    updateConfig((cfg) => {
+      const i = cfg.plans.findIndex((p) => p.id === req.params.id);
+      if (i < 0) throw httpError(404, '方案不存在');
+      cfg.plans[i] = normalizePlan(req.body ?? {}, cfg.plans[i]);
+      return cfg.plans[i];
+    }),
+  );
+
+  app.delete<Id>('/api/plans/:id', async (req) =>
+    updateConfig((cfg) => {
+      cfg.plans = cfg.plans.filter((p) => p.id !== req.params.id);
+      return { ok: true };
+    }),
+  );
+
+  // ================= 代理 =================
+  app.get('/api/proxies', async () => {
+    const cfg = await loadConfig();
+    return { list: cfg.proxies, defaultProxyId: cfg.defaultProxyId };
+  });
+
+  function normalizeProxy(body: Partial<ProxyEntry>, id: string): ProxyEntry {
+    const port = Number(body.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw httpError(400, '端口必须是 1-65535 的整数');
+    return { id, name: str(body.name, 'name'), host: str(body.host, 'host'), port };
+  }
+
+  app.post<Body<Partial<ProxyEntry>>>('/api/proxies', async (req) =>
+    updateConfig((cfg) => {
+      const p = normalizeProxy(req.body ?? {}, newId('px_'));
+      cfg.proxies.push(p);
+      cfg.defaultProxyId ??= p.id;
+      return p;
+    }),
+  );
+
+  app.put<Id & Body<Partial<ProxyEntry>>>('/api/proxies/:id', async (req) =>
+    updateConfig((cfg) => {
+      const i = cfg.proxies.findIndex((p) => p.id === req.params.id);
+      if (i < 0) throw httpError(404, '代理不存在');
+      cfg.proxies[i] = normalizeProxy(req.body ?? {}, req.params.id);
+      return cfg.proxies[i];
+    }),
+  );
+
+  app.delete<Id>('/api/proxies/:id', async (req) =>
+    updateConfig((cfg) => {
+      const used = cfg.plans.filter((p) => p.proxy === req.params.id).map((p) => p.name);
+      if (used.length) throw httpError(400, `仍被方案使用: ${used.join('、')}`);
+      cfg.proxies = cfg.proxies.filter((p) => p.id !== req.params.id);
+      if (cfg.defaultProxyId === req.params.id) cfg.defaultProxyId = cfg.proxies[0]?.id;
+      return { ok: true };
+    }),
+  );
+
+  app.post<Id>('/api/proxies/:id/default', async (req) =>
+    updateConfig((cfg) => {
+      if (!cfg.proxies.some((p) => p.id === req.params.id)) throw httpError(404, '代理不存在');
+      cfg.defaultProxyId = req.params.id;
+      return { ok: true };
+    }),
+  );
+
+  app.post<Id>('/api/proxies/:id/test', async (req) => {
+    const cfg = await loadConfig();
+    const p = cfg.proxies.find((x) => x.id === req.params.id);
+    if (!p) throw httpError(404, '代理不存在');
+    return testProxy(p);
+  });
+
+  // ================= 工作区 =================
+  app.get('/api/workspaces', async () => {
+    const cfg = await loadConfig();
+    return Promise.all(cfg.workspaces.map(async (w) => ({ ...w, exists: await exists(w.path) })));
+  });
+
+  app.post<Body<Partial<Workspace>>>('/api/workspaces', async (req) => {
+    const p = str(req.body?.path, 'path').replace(/[\\/]+$/, '');
+    if (!(await exists(p))) throw httpError(400, `目录不存在: ${p}`);
+    return updateConfig((cfg) => {
+      if (cfg.workspaces.some((w) => w.path.toLowerCase() === p.toLowerCase())) throw httpError(400, '该工作区已存在');
+      const w = { path: p, name: req.body?.name?.trim() || p.split(/[\\/]/).pop() || p };
+      cfg.workspaces.push(w);
+      cfg.lastWorkspace ??= w.path;
+      return w;
+    });
+  });
+
+  app.put<Body<{ path: string; name: string }>>('/api/workspaces', async (req) =>
+    updateConfig((cfg) => {
+      const w = cfg.workspaces.find((x) => x.path === req.body?.path);
+      if (!w) throw httpError(404, '工作区不存在');
+      w.name = str(req.body.name, 'name');
+      return w;
+    }),
+  );
+
+  app.delete<{ Querystring: { path: string } }>('/api/workspaces', async (req) =>
+    updateConfig((cfg) => {
+      cfg.workspaces = cfg.workspaces.filter((w) => w.path !== req.query.path);
+      if (cfg.lastWorkspace === req.query.path) cfg.lastWorkspace = cfg.workspaces[0]?.path;
+      return { ok: true };
+    }),
+  );
+
+  app.post<Body<{ path: string }>>('/api/workspaces/current', async (req) =>
+    updateConfig((cfg) => {
+      cfg.lastWorkspace = str(req.body?.path, 'path');
+      return { ok: true };
+    }),
+  );
+
+  app.post('/api/workspaces/pick', async () => ({ path: await pickFolder() }));
+}
