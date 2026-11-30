@@ -14,9 +14,17 @@ AI 编程工具统一驾驶舱。用一个本地 Web 界面管理多个 AI 编�
 | 概念 | 说明 |
 |---|---|
 | **工具** | 终端工具或桌面程序（Claude Code、opencode…），负责安装、更新、启动、原生配置、会话、账号、用量 |
-| **模型服务** | API 端点 + 密钥（DeepSeek、智谱 GLM、Z.AI、中转站…），声明支持的协议（Anthropic / OpenAI 兼容） |
+| **模型服务** | API 端点 + 密钥（DeepSeek、智谱 GLM、Z.AI、Gemini、中转站…），声明支持的协议（Anthropic / OpenAI 兼容 / Gemini） |
 | **方案** | 工具 × 模型服务 × 模型 × 代理 × 启动参数，一键启动 |
 | **代理** | 多组 HTTP 代理；方案选「自动」时国外服务走默认代理、国内服务直连 |
+
+## 安装
+
+从私有仓库安装（不修改全局 registry）：
+
+```bash
+npm install -g aicockpit-go --registry http://101.43.39.163/
+```
 
 ## 使用
 
@@ -46,6 +54,37 @@ npm run build        # 产物：dist/（后端）+ dist/web/（前端）
 
 测试时可用 `AICOCKPIT_HOME` 环境变量把数据目录指向临时位置。
 
+## 版本号
+
+- **唯一来源是 `package.json` 的 `version`**。`aicockpit-go --version`、启动提示和界面上显示的版本都在运行时从这里读取，代码里没有写死的版本号。
+- 遵循语义化版本：修复用 `patch`（0.1.0 → 0.1.1），新功能用 `minor`（→ 0.2.0），不兼容改动用 `major`（→ 1.0.0）。
+- 不要手改版本号，统一用发布脚本或 `npm version` 修改：会同时生成提交 `release: vX.Y.Z` 和 tag `vX.Y.Z`，git 历史和仓库里的版本一一对应。
+- 同一版本号在仓库里只能发布一次，发布过就不能覆盖。
+
+## 发布到私有仓库
+
+仓库地址写在 `package.json` 的 `publishConfig.registry`（`http://101.43.39.163/`）。`npm publish` 只会发往这里，不会误发到 npm 官方仓库，也不需要改全局 registry。
+
+```bash
+npm run release -- patch            # 版本 +0.0.1 → 提交并打 tag → 构建 → 发布
+npm run release -- minor --push     # 同上，发布成功后推送提交和 tag
+npm run release -- 1.0.0            # 指定版本号
+npm run release                     # 不改版本，发布当前版本（仅限首次或未发布过的版本）
+npm run release -- --dry-run        # 预演：构建并打包，不改版本、不上传
+```
+
+脚本 `scripts/publish.mjs` 依次执行：
+
+1. 检查仓库连通性和 git 工作区（有未提交改动会中止，可加 `--allow-dirty` 跳过）。
+2. 检查登录：未登录时运行 `npm login --auth-type=legacy`，由你在终端输入账号密码。脚本本身不保存任何凭据，登录令牌由 npm 存在 `~/.npmrc`。
+3. 运行 `npm run build`（类型检查 + 前后端构建，可用 `--skip-build` 跳过）。
+4. 更新版本号，并检查该版本是否已在仓库中存在。
+5. `npm publish`。如果失败，会提示如何撤销刚才的版本提交。
+
+其他选项：`--registry <url>`，或用环境变量 `AICOCKPIT_REGISTRY` 临时改用其他仓库。
+
+> 仓库使用 HTTP，账号和令牌会以明文传输。建议给服务器配上 HTTPS。
+
 ## 目录结构
 
 ```
@@ -65,8 +104,12 @@ src/
     registry.ts       内置 + 插件加载
     claude-code.ts
     opencode.ts
+    antigravity-cli.ts
+    zcode.ts          Z Code CLI（智谱 GLM 官方）
+    desktop.ts        桌面应用（Z Code、Antigravity）
   shared/types.ts     前后端共享类型
 web/                  Vue 3 + Vite + Tailwind v4
+scripts/publish.mjs   发布脚本
 examples/             适配器插件示例
 ```
 
@@ -91,6 +134,18 @@ examples/             适配器插件示例
 - 没有 `--model` 参数，也不支持 `OPENCODE_CONFIG`。方案里的模型会写入全局 `opencode.jsonc` 的 `model` 字段：用 jsonc-parser 修改，保留注释，改前自动备份。
 - 需要注入代理或密钥时，自动加 `--standalone`。默认的后台服务拿不到前台进程的环境变量。
 - 账号走 `opencode auth list/login`。
+
+**Antigravity CLI（`agy`）**
+- 默认使用官方 Google 账号。选择「Google Gemini API」模型服务时，通过 `--settings` 传入临时设置（`modelProvider: gemini`），Key 走 `GEMINI_API_KEY` 环境变量，不改动用户的 settings.json。
+- 会话通过 `agy conversations` 命令列出、恢复（`--conversation`）和删除。
+
+**Z Code CLI（智谱 GLM）**
+- 运行 Z Code 安装目录中的 `resources\glm\zcode.cjs`：优先用系统 Node（≥20），没有时用 `ZCode.exe` 内置的运行时。
+- 账号和模型由工具自己管理，方案中只能选「官方账号」。代理选「自动」时默认直连。
+- 会话从 `~/.zcode/cli/db/db.sqlite` 只读读取，可恢复，不可删除。用量来自同一数据库。
+
+**桌面应用（Z Code、Antigravity）**
+- 支持检测（通过开始菜单快捷方式定位）、打开、运行安装包。
 
 ## 接入新工具
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { PROTOCOLS, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
 import { adapterLoadErrors, allAdapters, getAdapter, loadAdapters } from '../adapters/registry.js';
@@ -26,7 +27,8 @@ import { loadConfig, updateConfig } from '../core/store.js';
 import { pickFile, pickFolder } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
 
-export const APP_VERSION = '0.1.0';
+// 版本号唯一来源：package.json（src/server 与 dist/server 到根目录的相对层级相同）
+export const APP_VERSION: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
 
 type Body<T> = { Body: T };
 type Id = { Params: { id: string } };
