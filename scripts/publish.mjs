@@ -15,6 +15,8 @@
 // 只把服务器返回的令牌写入 ~/.npmrc（仅对该仓库地址生效）。
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,14 +134,34 @@ async function login() {
   if (!name || !password) fail('用户名和密码不能为空');
 
   const url = new URL(`-/user/org.couchdb.user:${encodeURIComponent(name)}`, registry.endsWith('/') ? registry : registry + '/');
+  const payload = JSON.stringify({ _id: `org.couchdb.user:${name}`, name, password, type: 'user', roles: [], date: new Date().toISOString() });
+  // 用 node:http 且不复用连接：Windows 上 fetch 的空闲连接在 process.exit 时会触发 libuv 断言
+  const put = (auth) =>
+    new Promise((resolve, reject) => {
+      const headers = { 'content-type': 'application/json', accept: 'application/json', 'content-length': Buffer.byteLength(payload) };
+      if (auth) headers.authorization = `Basic ${Buffer.from(`${name}:${password}`).toString('base64')}`;
+      const req = (url.protocol === 'https:' ? https : http).request(url, { method: 'PUT', headers, agent: false, timeout: 20000 }, (r) => {
+        let data = '';
+        r.setEncoding('utf8');
+        r.on('data', (d) => (data += d));
+        r.on('end', () => {
+          let o = {};
+          try {
+            o = JSON.parse(data);
+          } catch {}
+          resolve([{ ok: r.statusCode >= 200 && r.statusCode < 300, status: r.statusCode }, o]);
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('请求超时')));
+      req.on('error', reject);
+      req.end(payload);
+    });
   let res, body;
   try {
-    res = await fetch(url, {
-      method: 'PUT',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ _id: `org.couchdb.user:${name}`, name, password, type: 'user', roles: [], date: new Date().toISOString() }),
-    });
-    body = await res.json().catch(() => ({}));
+    // 不带认证的 PUT 在 Verdaccio 中是「注册」；用户已存在时返回 409，
+    // 这时与 npm 自身的做法一样，带上 Basic 认证再请求一次，以已有账号身份换取令牌
+    [res, body] = await put(false);
+    if (res.status === 409) [res, body] = await put(true);
   } catch (e) {
     fail(`登录请求失败：${e.message}`);
   }
