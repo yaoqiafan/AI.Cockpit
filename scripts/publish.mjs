@@ -11,9 +11,11 @@
 //   --allow-dirty      允许工作区有未提交的改动
 //   --skip-build       跳过构建（直接发布现有 dist/）
 //
-// 不会修改全局 npm registry 配置，也不保存任何密码：未登录时会调用 npm login，由你在终端里输入账号。
+// 不会修改全局 npm registry 配置，也不保存密码：未登录时在终端里输入账号密码，
+// 只把服务器返回的令牌写入 ~/.npmrc（仅对该仓库地址生效）。
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -52,6 +54,108 @@ function sh(cmd, { inherit = true, allowFail = false } = {}) {
 }
 const reg = `--registry ${registry}`;
 
+// ---------- 登录 ----------
+// 不用 npm login：它强制用户名小写，而私有仓库（Verdaccio）的用户名区分大小写，
+// 小写名不存在时会被当成注册新用户，在关闭注册的服务器上返回 403。
+// 这里走同样的协议（PUT /-/user/org.couchdb.user:<name>），保留大小写，拿到令牌后写入用户级 ~/.npmrc。
+let lineBuf = ''; // 管道输入时一次可能读到多行，剩余部分留给下一次 ask
+function ask(question, { hidden = false } = {}) {
+  return new Promise((resolve) => {
+    const { stdin, stdout } = process;
+    stdout.write(question);
+    if (!hidden || !stdin.isTTY) {
+      const take = () => {
+        const m = /\r?\n/.exec(lineBuf);
+        if (!m) return false;
+        const line = lineBuf.slice(0, m.index);
+        lineBuf = lineBuf.slice(m.index + m[0].length);
+        stdin.off('data', onData);
+        stdin.off('end', onEnd);
+        stdin.pause();
+        if (hidden) stdout.write('\n');
+        resolve(line);
+        return true;
+      };
+      const onData = (d) => {
+        lineBuf += d.toString();
+        take();
+      };
+      const onEnd = () => {
+        stdin.off('data', onData);
+        const line = lineBuf;
+        lineBuf = '';
+        resolve(line);
+      };
+      if (take()) return;
+      stdin.on('data', onData);
+      stdin.once('end', onEnd);
+      stdin.resume();
+      return;
+    }
+    // 密码：关闭回显逐字读取
+    let s = '';
+    stdin.setRawMode(true);
+    stdin.resume();
+    const onKey = (d) => {
+      for (const ch of d.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') {
+          stdin.setRawMode(false);
+          stdin.off('data', onKey);
+          stdin.pause();
+          stdout.write('\n');
+          return resolve(s);
+        }
+        if (ch === '\u0003') {
+          stdin.setRawMode(false);
+          stdout.write('\n');
+          process.exit(130);
+        }
+        if (ch === '\b' || ch === '\u007f') s = s.slice(0, -1);
+        else s += ch;
+      }
+    };
+    stdin.on('data', onKey);
+  });
+}
+
+async function login() {
+  const name = (await ask('  用户名（区分大小写）：')).trim();
+  const password = await ask('  密码：', { hidden: true });
+  if (!name || !password) fail('用户名和密码不能为空');
+
+  const url = new URL(`-/user/org.couchdb.user:${encodeURIComponent(name)}`, registry.endsWith('/') ? registry : registry + '/');
+  let res, body;
+  try {
+    res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ _id: `org.couchdb.user:${name}`, name, password, type: 'user', roles: [], date: new Date().toISOString() }),
+    });
+    body = await res.json().catch(() => ({}));
+  } catch (e) {
+    fail(`登录请求失败：${e.message}`);
+  }
+  if (!res.ok || !body.token) {
+    const hint =
+      res.status === 401 || res.status === 409
+        ? '用户名或密码错误'
+        : res.status === 403
+          ? '服务器上不存在该用户（注意用户名大小写），且服务器已关闭注册'
+          : `HTTP ${res.status}`;
+    fail(`登录失败：${hint}${body.error ? `（${body.error}）` : ''}`);
+  }
+
+  // 写入用户级 .npmrc：//host/path/:_authToken=...（直接改文件，令牌不出现在命令行参数里）
+  const nerf = `//${url.host}${new URL(registry).pathname.replace(/\/?$/, '/')}`;
+  // npm 11 不允许 `npm config get userconfig`；经 npm run 启动时 npm 会设置 npm_config_userconfig
+  const rcPath = process.env.npm_config_userconfig || process.env.NPM_CONFIG_USERCONFIG || join(homedir(), '.npmrc');
+  const lines = existsSync(rcPath) ? readFileSync(rcPath, 'utf8').split(/\r?\n/) : [];
+  const kept = lines.filter((l) => !l.startsWith(`${nerf}:_authToken=`) && l !== '');
+  kept.push(`${nerf}:_authToken=${body.token}`);
+  writeFileSync(rcPath, kept.join('\n') + '\n');
+  console.log(`  ✓ 登录成功，令牌已保存到 ${rcPath}`);
+}
+
 // ---------- 1. 环境检查 ----------
 const pkg = readPkg();
 console.log(`包：${pkg.name}@${pkg.version}\n仓库：${registry}${dryRun ? '\n模式：预演（--dry-run）' : ''}`);
@@ -76,9 +180,8 @@ if (!who.ok) {
   if (dryRun) {
     console.log('  未登录（预演模式下跳过登录）');
   } else {
-    console.log('  未登录，请输入私有仓库的账号密码（邮箱可随意填写）：');
-    // legacy：Verdaccio 等私有仓库使用用户名/密码登录，而不是 npm 官方的网页登录
-    sh(`npm login ${reg} --auth-type=legacy`);
+    console.log('  未登录，请输入私有仓库的账号密码：');
+    await login();
     who = sh(`npm whoami ${reg}`, { inherit: false, allowFail: true });
     if (!who.ok) fail('登录失败');
   }
