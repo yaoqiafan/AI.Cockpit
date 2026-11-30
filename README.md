@@ -73,6 +73,8 @@ npm run release                     # 不改版本，发布当前版本（仅限
 npm run release -- --dry-run        # 预演：构建并打包，不改版本、不上传
 ```
 
+Windows 下也可以直接双击根目录的 **`release.bat`**，在菜单里选择发布方式（当前版本 / patch / minor / major / 指定版本 / 预演），以及是否推送到 GitHub。`release.bat` 以 GBK 编码保存以兼容中文版 cmd，`.gitattributes` 会让 git 在仓库里按 UTF-8 存储。
+
 脚本 `scripts/publish.mjs` 依次执行：
 
 1. 检查仓库连通性和 git 工作区（有未提交改动会中止，可加 `--allow-dirty` 跳过）。
