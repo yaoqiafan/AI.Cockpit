@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
+import { refreshPath } from '../core/exec.js';
 import { exists, writeFileAtomic } from '../core/fsutil.js';
 import { SERVER_FILE } from '../core/paths.js';
 import { getToken, shutdown, type ServerInfo } from '../core/service.js';
@@ -72,6 +73,9 @@ export async function startServer(opts: { port: number; dev?: boolean; backgroun
     mode: opts.background ? 'background' : 'foreground',
   };
   await writeFileAtomic(SERVER_FILE, JSON.stringify(info));
+
+  // 预先读取最新 PATH，避免第一次检测 / 启动时等待
+  void refreshPath();
 
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

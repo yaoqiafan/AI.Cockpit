@@ -28,6 +28,7 @@ import { pickFile, pickFolder } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
 import { importSkill, listSkills, openSkillFolder, readSkillDoc, removeSkill, shareSkill, unshareSkill } from '../core/skills.js';
 import { installSkillCli, loginSkillCli, skillCliStatus } from '../core/skill-cli.js';
+import { browse as browseMarket, installSkills, readRemoteDoc, searchRepos, type MarketSource } from '../core/skill-market.js';
 import {
   CLI_PATH,
   LOG_FILE,
@@ -139,6 +140,34 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const src = await pickFolder();
     if (!src) return { cancelled: true };
     return { path: await importSkill(src, rootId) };
+  });
+
+  // ---- 联网安装 ----
+  const marketSource = (v: unknown): MarketSource => {
+    const o = (v ?? {}) as Record<string, unknown>;
+    const ok = (x: unknown) => typeof x === 'string' && /^[\w.-]+$/.test(x) && !x.includes('..');
+    if (o.type === 'github' && ok(o.owner) && ok(o.repo) && typeof o.ref === 'string' && o.ref && !o.ref.includes('..'))
+      return { type: 'github', owner: String(o.owner), repo: String(o.repo), ref: o.ref };
+    if (o.type === 'archive' && typeof o.id === 'string' && /^[0-9a-f]{16}$/.test(o.id) && typeof o.url === 'string')
+      return { type: 'archive', id: o.id, url: o.url };
+    throw httpError(400, '无效的来源');
+  };
+  const skillPathOf = (v: unknown): string => {
+    if (typeof v !== 'string' || v.includes('..') || /^[\\/]|^[a-zA-Z]:/.test(v)) throw httpError(400, '无效的 Skill 路径');
+    return v;
+  };
+
+  app.get<{ Querystring: { q?: string } }>('/api/skill-market/search', async (req) => searchRepos(req.query.q ?? ''));
+
+  app.post<{ Body: { input?: unknown } }>('/api/skill-market/browse', async (req) => browseMarket(str(req.body?.input, 'input')));
+
+  app.post<{ Body: { source?: unknown; path?: unknown } }>('/api/skill-market/doc', async (req) => ({
+    text: await readRemoteDoc(marketSource(req.body?.source), skillPathOf(req.body?.path)),
+  }));
+
+  app.post<{ Body: { source?: unknown; paths?: unknown; rootId?: unknown; overwrite?: unknown } }>('/api/skill-market/install', async (req) => {
+    const paths = Array.isArray(req.body?.paths) ? req.body.paths.map(skillPathOf) : [];
+    return installSkills({ source: marketSource(req.body?.source), paths, rootId: str(req.body?.rootId, 'rootId'), overwrite: req.body?.overwrite === true });
   });
 
   app.get<{ Querystring: { account?: string } }>('/api/skill-clis', async (req) => skillCliStatus(undefined, req.query.account !== '0'));

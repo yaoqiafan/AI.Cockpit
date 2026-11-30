@@ -82,7 +82,7 @@ function preset(id: string): SkillCliPreset {
 }
 
 async function locate(p: SkillCliPreset): Promise<string | null> {
-  const onPath = await which(p.command);
+  const onPath = await which(p.command, true);
   if (onPath) return onPath;
   for (const c of p.candidates) if (await exists(c)) return c;
   return null;

@@ -1,5 +1,59 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { IS_WIN } from './paths.js';
+
+// ---------------- 最新 PATH ----------------
+//
+// 服务是常驻进程（还可能开机自启），启动后用户再安装的工具（即梦 CLI、agy……）
+// 往用户 PATH 里加的目录不会出现在本进程的 process.env.PATH 中。
+// 每次运行命令前从注册表读取当前的系统 + 用户 PATH（缓存 15 秒），
+// 让检测和启动的工具总能找到新装的命令。
+
+let freshPath: { at: number; value: string } | null = null;
+let pathInflight: Promise<void> | null = null;
+
+function expandVars(s: string): string {
+  return s.replace(/%([^%]+)%/g, (all, name: string) => {
+    const k = Object.keys(process.env).find((x) => x.toUpperCase() === name.toUpperCase());
+    return k ? (process.env[k] ?? all) : all;
+  });
+}
+
+function readRegistryPath(): Promise<string | null> {
+  const ps =
+    "[Console]::OutputEncoding=[Text.Encoding]::UTF8;" +
+    "[Environment]::GetEnvironmentVariable('Path','Machine');'<<SEP>>';[Environment]::GetEnvironmentVariable('Path','User')";
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, encoding: 'utf8', timeout: 8000 }, (err, stdout) => {
+      if (err || !stdout.includes('<<SEP>>')) return resolve(null);
+      const [machine, user] = stdout.split('<<SEP>>').map((x) => x.trim());
+      const seen = new Set<string>();
+      const parts: string[] = [];
+      // 顺序与 Windows 一致：系统 PATH 在前、用户 PATH 在后；本进程启动时额外带入的目录放最后
+      for (const raw of [...expandVars(machine).split(';'), ...expandVars(user).split(';'), ...(process.env.PATH ?? '').split(';')]) {
+        const t = raw.trim();
+        const key = t.replace(/[\\/]+$/, '').toLowerCase();
+        if (!t || seen.has(key)) continue;
+        seen.add(key);
+        parts.push(t);
+      }
+      resolve(parts.join(';'));
+    });
+  });
+}
+
+/** 刷新缓存的最新 PATH（15 秒内复用；并发调用共享同一次读取） */
+export async function refreshPath(force = false): Promise<void> {
+  if (!IS_WIN) return;
+  if (!force && freshPath && Date.now() - freshPath.at < 15_000) return;
+  pathInflight ??= readRegistryPath()
+    .then((v) => {
+      if (v) freshPath = { at: Date.now(), value: v };
+    })
+    .finally(() => {
+      pathInflight = null;
+    });
+  await pathInflight;
+}
 
 export interface RunResult {
   code: number | null;
@@ -18,6 +72,10 @@ export interface RunOptions {
 /** 合并环境变量：值为 null 表示删除该变量（Windows 下大小写不敏感） */
 export function mergeEnv(extra?: Record<string, string | null | undefined>): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
+  if (IS_WIN && freshPath) {
+    for (const k of Object.keys(env)) if (k.toUpperCase() === 'PATH') delete env[k];
+    env.Path = freshPath.value;
+  }
   if (!extra) return env;
   for (const [k, v] of Object.entries(extra)) {
     if (v === undefined) continue;
@@ -80,7 +138,8 @@ export function buildCmdLine(command: string, args: string[]): string {
  * Windows 下统一经 cmd.exe 执行：npm 全局命令是 .cmd shim，
  * Node 20+ 出于安全原因不允许不经 shell 直接 spawn .cmd。
  */
-export function run(command: string, args: string[] = [], opts: RunOptions = {}): Promise<RunResult> {
+export async function run(command: string, args: string[] = [], opts: RunOptions = {}): Promise<RunResult> {
+  await refreshPath();
   return new Promise((resolve) => {
     const env = mergeEnv(opts.env);
     const child = IS_WIN

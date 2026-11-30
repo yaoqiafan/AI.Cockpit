@@ -76,7 +76,7 @@ export async function launch(req: LaunchRequest): Promise<{ notes: string[]; cwd
   notes.push(proxy ? `代理: ${proxy.name} (${proxyUrl(proxy)})` : '代理: 直连');
   const env = { ...proxyEnv(proxy), ...(spec.env ?? {}) };
   if (spec.gui || adapter.kind === 'desktop') {
-    spawnDetached({ command: spec.command, args: spec.args, cwd: ctx.cwd, env });
+    await spawnDetached({ command: spec.command, args: spec.args, cwd: ctx.cwd, env });
   } else {
     await openTerminal({ title: `${req.plan?.name ?? adapter.name} - ${ctx.cwd}`, cwd: ctx.cwd, command: spec.command, args: spec.args, env });
   }

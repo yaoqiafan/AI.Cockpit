@@ -2,7 +2,9 @@
 import { computed, onMounted, ref } from 'vue';
 import {
   CheckCircle2,
+  CloudDownload,
   Download,
+  Github,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -23,6 +25,7 @@ import type { SkillCliView, SkillLocation, SkillRootView, SkillView } from '../.
 import { attempt, get, post, toast } from '../api';
 import EmptyState from '../components/EmptyState.vue';
 import Modal from '../components/Modal.vue';
+import SkillMarket from '../components/SkillMarket.vue';
 import ToolBadge from '../components/ToolBadge.vue';
 import { toolName } from '../store';
 
@@ -39,6 +42,29 @@ const detail = ref<SkillView | null>(null);
 const doc = ref<{ path: string; text: string } | null>(null);
 const confirmRemove = ref<SkillView | null>(null);
 const importOpen = ref(false);
+const marketOpen = ref(false);
+/** 已安装的 Skill（名称与目录名，小写），供联网安装标记「已安装」 */
+const installedNames = computed(() =>
+  skills.value.flatMap((s) => [s.name.toLowerCase(), ...s.locations.map((l) => (l.path.split(/[\\/]/).pop() ?? '').toLowerCase())]),
+);
+
+/** 联网安装的 GitHub Skill：按记录的来源重新下载并覆盖（旧版本备份） */
+async function update(s: SkillView) {
+  const o = s.origin;
+  if (o?.type !== 'github' || !o.repo || !o.ref) return;
+  const [owner, repo] = o.repo.split('/');
+  const origin = s.locations.find((l) => !l.link && !l.managed);
+  if (!origin) return;
+  busy.value = `update:${s.key}`;
+  const r = await attempt(() =>
+    post('/skill-market/install', { source: { type: 'github', owner, repo, ref: o.ref }, paths: [o.path ?? ''], rootId: origin.rootId, overwrite: true }),
+  );
+  busy.value = null;
+  if (r) {
+    toast(`${s.name} 已更新到 ${o.repo}@${o.ref} 的最新版本（旧版本已备份）`);
+    await load();
+  }
+}
 const importing = ref(false);
 const importRoot = ref('');
 
@@ -186,6 +212,7 @@ onMounted(() => {
         <label v-if="managedCount" class="flex cursor-pointer items-center gap-1.5 text-sm text-ink-2" title="例如 Claude 云端同步的 Skill">
           <input v-model="showManaged" type="checkbox" class="accent-cyan-400" />显示托管的 {{ managedCount }} 个
         </label>
+        <button class="btn-primary btn-sm" @click="marketOpen = true"><CloudDownload />联网安装</button>
         <button class="btn btn-sm" :disabled="importing" @click="importOpen = true"><FolderPlus />{{ importing ? '导入中…' : '导入' }}</button>
         <button class="btn btn-sm" :disabled="loading" @click="load"><RefreshCw :class="loading && 'animate-spin'" />刷新</button>
       </div>
@@ -210,6 +237,20 @@ onMounted(() => {
                 <button class="text-left font-semibold hover:text-accent" @click="openDetail(s)">{{ s.name }}</button>
                 <span v-if="s.cliId" class="tag ml-2 border-accent/30 text-accent">{{ cliOf(s.cliId)?.name ?? s.cliId }}</span>
                 <p class="mt-0.5 line-clamp-2 text-sm text-ink-3" :title="s.description">{{ s.description || '（无描述）' }}</p>
+                <div v-if="s.origin" class="mt-1 flex items-center gap-2 text-xs text-ink-3">
+                  <Github class="size-3.5!" />
+                  <span class="truncate" :title="s.origin.url ?? `${s.origin.repo}/${s.origin.path ?? ''}@${s.origin.ref}`">
+                    {{ s.origin.type === 'github' ? s.origin.repo : '压缩包' }} · {{ s.origin.installedAt?.slice(0, 10) }}
+                  </span>
+                  <button
+                    v-if="s.origin.type === 'github'"
+                    class="text-accent hover:underline disabled:opacity-50"
+                    :disabled="busy === `update:${s.key}`"
+                    @click="update(s)"
+                  >
+                    {{ busy === `update:${s.key}` ? '更新中…' : '更新' }}
+                  </button>
+                </div>
               </td>
               <td v-for="r in roots" :key="r.id" class="px-3 py-3">
                 <template v-if="locIn(s, r.id)">
@@ -258,7 +299,7 @@ onMounted(() => {
           v-if="!loading && !shown.length"
           :icon="Puzzle"
           :title="query ? '没有匹配的 Skill' : '还没有 Skill'"
-          :desc="query ? '换个关键词试试。' : '可以点「导入」从本地文件夹添加，或安装上面的配套工具。'"
+          :desc="query ? '换个关键词试试。' : '点「联网安装」从 GitHub 搜索安装，或「导入」本地文件夹。'"
         />
       </div>
       <p class="mt-2 text-sm text-ink-3">把鼠标悬停在目录名下的工具名称上，可以看到每个目录的依据（实测 / 官方文档）。</p>
@@ -293,6 +334,15 @@ onMounted(() => {
         <button class="btn-danger" @click="remove"><Trash2 />移除</button>
       </template>
     </Modal>
+
+    <SkillMarket
+      v-if="marketOpen"
+      :roots="roots"
+      :installed="installedNames"
+      :default-root="importRoot"
+      @close="marketOpen = false"
+      @installed="load"
+    />
 
     <Modal v-if="importOpen" title="导入 Skill" @close="importOpen = false">
       <p class="text-ink-2">选择一个包含 <code class="font-mono text-accent">SKILL.md</code> 的文件夹，复制到下面的目录。之后可以再共享给其他工具。</p>

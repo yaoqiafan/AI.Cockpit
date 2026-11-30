@@ -194,6 +194,8 @@ export interface SkillView {
   visibleTo: string[];
   /** 关联的配套 CLI 预设 id（如即梦） */
   cliId?: string;
+  /** 联网安装时记录的来源（.aicockpit-source.json） */
+  origin?: { type: 'github' | 'archive'; repo?: string; ref?: string; path?: string; url?: string; installedAt?: string };
 }
 
 export interface SkillCliView {

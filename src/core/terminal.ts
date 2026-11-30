@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildCmdLine, mergeEnv } from './exec.js';
+import { buildCmdLine, mergeEnv, refreshPath } from './exec.js';
 import { IS_WIN, RUNTIME_DIR } from './paths.js';
 import { ensureDir } from './fsutil.js';
 
@@ -30,6 +30,7 @@ export interface TerminalSpec {
 export async function openTerminal(spec: TerminalSpec): Promise<void> {
   if (!IS_WIN) throw new Error('当前仅支持 Windows');
   await ensureDir(RUNTIME_DIR);
+  await refreshPath();
   const script = path.join(RUNTIME_DIR, `launch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.cmd`);
   const safeTitle = spec.title.replace(/[&|<>^%"]/g, ' ');
   const lines = [
@@ -125,7 +126,8 @@ $owner.Dispose()
 }
 
 /** 直接启动 GUI 程序（不开控制台窗口），继承注入的环境变量 */
-export function spawnDetached(spec: { command: string; args: string[]; cwd: string; env?: Record<string, string | null> }): void {
+export async function spawnDetached(spec: { command: string; args: string[]; cwd: string; env?: Record<string, string | null> }): Promise<void> {
+  await refreshPath();
   const child = spawn(spec.command, spec.args, {
     cwd: spec.cwd,
     env: mergeEnv(spec.env),

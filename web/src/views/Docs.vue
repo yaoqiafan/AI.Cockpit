@@ -197,6 +197,18 @@ onUnmounted(() => observer?.disconnect());
           <li><b>取消共享</b>：只删除联接，原文件夹不受影响。</li>
           <li><b>移除</b>：把原文件夹移到 AI Cockpit 的 <code>backups\skills</code>，并删除所有指向它的联接；需要时可从备份移回。</li>
           <li><b>导入</b>：从本地文件夹复制一个 Skill 到选定目录。</li>
+          <li>
+            <b>联网安装</b>：打开后默认列出 GitHub 上 <code>agent-skills</code> 主题的热门仓库，也可以输入关键词搜索，或直接粘贴
+            <code>owner/repo</code>、仓库地址、<code>…/tree/main/skills/pdf</code> 这样的子目录地址，以及 <code>.zip</code> / <code>.tar.gz</code> 压缩包链接。
+            打开仓库后会列出其中所有 Skill，可先「预览」SKILL.md，再勾选安装到指定目录。只下载选中的 Skill，不下载整个仓库。
+          </li>
+          <li>
+            <b>更新</b>：从 GitHub 安装的 Skill 会记录来源（<code>.aicockpit-source.json</code>），列表中显示来源仓库，点「更新」重新下载最新版本，旧版本自动备份。
+          </li>
+          <li>
+            联网请求按「自动」规则走默认代理。未登录的 GitHub API 每小时 60 次（一次浏览仓库约用 1～2 次），超出时会提示恢复时间；设置环境变量
+            <code>GITHUB_TOKEN</code> 可提高上限。
+          </li>
           <li><b>托管</b>：其他程序管理的 Skill（例如 Claude 云端同步到 <code>~/.claude/skills/synced</code> 的），只能查看和共享，不能移除，默认隐藏。</li>
           <li><b>配套工具</b>：有些 Skill 需要配合命令行工具使用（如即梦 CLI），页面顶部会显示其安装版本和登录账号，可直接安装、升级、登录。安装和登录在新窗口中进行。</li>
         </ul>
@@ -396,7 +408,12 @@ aicockpit-go --version</pre>
         <h2>常见问题</h2>
         <dl>
           <dt>页面提示「无效的访问令牌」？</dt>
-          <dd>服务重启后令牌会变。在终端重新运行 <code>aicockpit-go</code>，它会打开带新令牌的页面。</dd>
+          <dd>令牌保存在数据目录中，重启服务不会变；删除了数据目录或换了用户时才会失效。在终端运行 <code>aicockpit-go</code>，它会打开带令牌的页面。</dd>
+          <dt>新装的命令（如 <code>dreamina-canvas</code>）在工具里找不到？</dt>
+          <dd>
+            从驾驶舱启动的工具和检测都会实时读取最新的系统 / 用户 PATH，不需要重启驾驶舱。但 opencode 默认把会话交给常驻的后台服务，它仍保留旧 PATH：在<b>新开的</b>终端里执行
+            <code>opencode service restart</code> 即可（会中断正在进行的 opencode 会话）。
+          </dd>
           <dt>安装完成后仍显示未安装？</dt>
           <dd>点「重新检测」。仍检测不到时，用「指定可执行文件路径」直接指向 exe。</dd>
           <dt>Claude Code 用了方案，却还是走官方账号？</dt>

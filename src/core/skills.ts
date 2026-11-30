@@ -181,6 +181,14 @@ export async function listSkills(): Promise<{ roots: SkillRootView[]; skills: Sk
   for (const [k, fs_] of groups) {
     const real = fs_.find((f) => f.real)?.real ?? null;
     const meta = real ? await readMeta(real) : {};
+    let origin: SkillView['origin'];
+    if (real) {
+      try {
+        origin = JSON.parse(await fs.readFile(path.join(real, '.aicockpit-source.json'), 'utf8'));
+      } catch {
+        /* 非联网安装 */
+      }
+    }
     const name = meta.name || fs_[0].dirName;
     const visible = new Set<string>();
     for (const f of fs_) {
@@ -195,6 +203,7 @@ export async function listSkills(): Promise<{ roots: SkillRootView[]; skills: Sk
       locations: fs_.map((f) => f.loc),
       visibleTo: [...visible],
       cliId: skillCliFor(name)?.id,
+      origin,
     });
   }
   skills.sort((a, b) => Number(!!a.locations[0].managed) - Number(!!b.locations[0].managed) || a.name.localeCompare(b.name));
@@ -254,6 +263,40 @@ export async function removeSkill(key: string): Promise<string> {
     await fs.rm(origin.path, { recursive: true, force: true });
   }
   return dest;
+}
+
+/** 复制时跳过符号链接 / 联接：来自网络的压缩包可能借此引用本机其他文件 */
+export async function copySkillTree(src: string, dest: string): Promise<void> {
+  await fs.cp(src, dest, {
+    recursive: true,
+    filter: async (s) => !(await fs.lstat(s)).isSymbolicLink(),
+  });
+}
+
+/**
+ * 把已准备好的 Skill 目录放入指定 Skill 目录。
+ * 同名目录已存在时：overwrite=true 则先把旧目录移入备份（更新），否则报冲突。
+ */
+export async function placeSkillDir(src: string, rootId: string, dirName: string, overwrite: boolean): Promise<{ path: string; backup?: string }> {
+  if (!/^[\w.\-一-龥]+$/.test(dirName) || dirName.startsWith('.')) throw httpError(400, `不合法的 Skill 目录名：${dirName}`);
+  const root = findRoot(rootId);
+  const dest = path.join(root.path, dirName);
+  let backup: string | undefined;
+  const st = await fs.lstat(dest).catch(() => null);
+  if (st) {
+    if (st.isSymbolicLink()) throw httpError(409, `${dest} 是共享链接，请到它的原目录更新`);
+    if (!overwrite) throw httpError(409, `目标位置已存在同名 Skill：${dest}`);
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    backup = path.join(BACKUP_DIR, 'skills', `${dirName}-${stamp}`);
+    await ensureDir(path.dirname(backup));
+    await fs.rename(dest, backup).catch(async () => {
+      await fs.cp(dest, backup!, { recursive: true });
+      await fs.rm(dest, { recursive: true, force: true });
+    });
+  }
+  await ensureDir(root.path);
+  await copySkillTree(src, dest);
+  return { path: dest, backup };
 }
 
 /** 从本地文件夹导入 Skill（复制）到指定目录 */

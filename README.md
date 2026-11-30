@@ -61,6 +61,7 @@ aicockpit-go run "Claude + DeepSeek" --cwd D:\proj   # 不开界面，直接启�
 
 - **共享**：在目标目录建一个指向原文件夹的目录联接（junction），更新一处，各工具同步生效。**取消共享**只删除联接。
 - **移除**：原文件夹移到 `backups\skills`，并清理指向它的联接。**导入**：从本地文件夹复制。
+- **联网安装**：搜索 GitHub（默认列出 `agent-skills` 主题热门仓库），或粘贴 `owner/repo`、仓库 / 子目录地址、`.zip` / `.tar.gz` 链接；列出其中的 Skill，可预览 SKILL.md 后勾选安装。GitHub 来源只下载选中的目录（git trees API + raw 文件），压缩包用系统 `tar.exe` 解压，复制时跳过符号链接。安装后写入 `.aicockpit-source.json` 记录来源，可一键「更新」（旧版本备份）。走默认代理；`GITHUB_TOKEN` 可提高 API 上限。
 - **配套工具**：带命令行工具的 Skill（目前是即梦 CLI `dreamina-canvas`）会显示安装版本和登录账号，可直接安装、升级和登录。预设定义在 `src/core/skill-cli.ts`。
 - 目录由适配器的 `skillDirs()` 声明，插件适配器同样适用。
 
@@ -129,6 +130,7 @@ src/
     service.ts        后台服务启停、状态、开机自启
     skills.ts         Skill 扫描、共享（目录联接）、移除、导入
     skill-cli.ts      Skill 配套命令行工具（即梦）
+    skill-market.ts   联网安装 Skill（GitHub 搜索 / 仓库 / 压缩包）
     backup.ts         原生配置文件备份/还原
     services.ts       方案启动编排、配置校验
     presets.ts        模型服务预设
