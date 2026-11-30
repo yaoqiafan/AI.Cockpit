@@ -110,8 +110,16 @@ function ask(question, { hidden = false } = {}) {
           stdout.write('\n');
           process.exit(130);
         }
-        if (ch === '\b' || ch === '\u007f') s = s.slice(0, -1);
-        else s += ch;
+        if (ch === '\b' || ch === '\u007f') {
+          if (s) {
+            s = s.slice(0, -1);
+            stdout.write('\b \b');
+          }
+        } else if (ch >= ' ') {
+          // 忽略控制字符（例如部分控制台里 Ctrl+V 产生的 \x16）；粘贴请用鼠标右键
+          s += ch;
+          stdout.write('*');
+        }
       }
     };
     stdin.on('data', onKey);
@@ -120,7 +128,7 @@ function ask(question, { hidden = false } = {}) {
 
 async function login() {
   const name = (await ask('  用户名（区分大小写）：')).trim();
-  const password = await ask('  密码：', { hidden: true });
+  const password = await ask('  密码（输入显示为 *，粘贴请用鼠标右键）：', { hidden: true });
   if (!name || !password) fail('用户名和密码不能为空');
 
   const url = new URL(`-/user/org.couchdb.user:${encodeURIComponent(name)}`, registry.endsWith('/') ? registry : registry + '/');
@@ -138,7 +146,7 @@ async function login() {
   if (!res.ok || !body.token) {
     const hint =
       res.status === 401 || res.status === 409
-        ? '用户名或密码错误'
+        ? `用户名存在但密码不正确（本次输入了 ${[...password].length} 位）`
         : res.status === 403
           ? '服务器上不存在该用户（注意用户名大小写），且服务器已关闭注册'
           : `HTTP ${res.status}`;
