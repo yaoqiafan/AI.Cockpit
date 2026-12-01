@@ -233,9 +233,46 @@ export async function selectProxy(group: string, name: string): Promise<void> {
   await clashApi('PUT', `/proxies/${encodeURIComponent(group)}`, { name });
 }
 
-export async function setMode(mode: string): Promise<void> {
+/**
+ * 切换代理模式，与 Verge 自己的 change_clash_mode 对齐：
+ *  1. PATCH 内核 —— 立即生效；
+ *  2. 关闭现有连接 —— 否则已建立的连接仍按旧模式转发，看起来“没生效”；
+ *  3. 写入 Verge 的 config.yaml 并重启 Verge —— Verge 界面读的是它保存的模式，
+ *     且重新生成配置（如订阅自动更新）时会按保存的模式把内核改回去。
+ *     Verge 没有对外的切换接口，运行中又会用内存配置覆盖文件，只能“关闭 → 写入 → 启动”。
+ */
+export async function setMode(mode: string): Promise<{ restarted: boolean }> {
   if (!['rule', 'global', 'direct'].includes(mode)) throw httpError(400, '模式只能是 rule / global / direct');
   await clashApi('PATCH', '/configs', { mode });
+  await clashApi('DELETE', '/connections').catch(() => {});
+
+  const conf = await readYaml(CONFIG_YAML);
+  if (!conf || conf.get('mode') === mode) return { restarted: false };
+  const exe = await findVergeExe();
+  const wasRunning = await isRunning();
+  await stopVerge();
+  const fresh = (await readYaml(CONFIG_YAML))!; // 关闭后重读，避免覆盖 Verge 退出前写入的内容
+  fresh.set('mode', mode);
+  await writeFileAtomic(CONFIG_YAML, fresh.toString());
+  if (exe && wasRunning) await startVerge(exe);
+  return { restarted: wasRunning };
+}
+
+/**
+ * 导入订阅：调用 Verge 的 clash://install-config 深链接，由 Verge 自己下载并保存订阅。
+ * Verge 会把 "url=" 之后的全部内容当作订阅地址，因此 url 必须放在最后。
+ */
+export async function importSubscription(url: string, name?: string): Promise<void> {
+  if (!/^https?:\/\/\S+$/.test(url)) throw httpError(400, '订阅地址必须是 http(s) 链接');
+  if (!(await findVergeExe())) throw httpError(400, '未安装 Clash Verge');
+  const q = name?.trim() ? `name=${encodeURIComponent(name.trim())}&` : '';
+  const link = `clash://install-config?${q}url=${encodeURIComponent(url)}`;
+  // 经 ShellExecute 打开深链接（Verge 未运行时会被拉起）
+  spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', `Start-Process '${link.replace(/'/g, "''")}'`], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  }).unref();
 }
 
 export async function groupDelay(group: string): Promise<Record<string, number>> {

@@ -17,6 +17,7 @@ import {
   invalidateExeCache,
   listClashBackups,
   restoreClash,
+  importSubscription,
   selectProxy,
   setMode,
   startInstall,
@@ -680,8 +681,10 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
   app.post<{ Params: { group: string } }>('/api/clash/groups/:group/delay', async (req) => groupDelay(req.params.group));
-  app.put<Body<{ mode?: unknown }>>('/api/clash/mode', async (req) => {
-    await setMode(str(req.body?.mode, 'mode'));
+  app.put<Body<{ mode?: unknown }>>('/api/clash/mode', async (req) => setMode(str(req.body?.mode, 'mode')));
+
+  app.post<Body<{ url?: unknown; name?: unknown }>>('/api/clash/import', async (req) => {
+    await importSubscription(str(req.body?.url, 'url'), str(req.body?.name, 'name', false));
     return { ok: true };
   });
 

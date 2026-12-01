@@ -121,7 +121,34 @@ async function adopt() {
 }
 
 async function setMode(mode: string) {
-  if (await attempt(() => put('/clash/mode', { mode }), `已切换为${MODES.find((m) => m.id === mode)?.label}模式`)) await refresh();
+  if (status.value?.api?.mode === mode) return;
+  const label = MODES.find((m) => m.id === mode)?.label;
+  const ok = confirm(
+    `切换为${label}模式？\n\n` +
+      '会立即对内核生效并断开现有连接；同时写入 Clash Verge 的设置并重启 Verge，\n' +
+      '否则 Verge 界面仍显示旧模式，且刷新订阅时会被改回去。\n' +
+      '内核以服务模式运行时代理不中断，否则可能中断几秒。\n\n继续？',
+  );
+  if (!ok) return;
+  busy.value = 'mode';
+  const r = await attempt(() => put<{ restarted: boolean }>('/clash/mode', { mode }));
+  busy.value = '';
+  if (!r) return;
+  toast(r.restarted ? `已切换为${label}模式，Clash Verge 已重启` : `已切换为${label}模式`);
+  if (r.restarted) await new Promise((res) => setTimeout(res, 4000));
+  await refresh();
+}
+
+const subUrl = ref('');
+const subName = ref('');
+const subValid = computed(() => /^https?:\/\/\S+$/.test(subUrl.value.trim()));
+
+async function importSub() {
+  const ok = await attempt(() => post('/clash/import', { url: subUrl.value.trim(), name: subName.value.trim() }));
+  if (!ok) return;
+  toast('已交给 Clash Verge 导入，请在 Verge 中查看结果；导入后在「订阅」里选中它', 'ok', 8000);
+  subUrl.value = '';
+  subName.value = '';
 }
 
 async function select(g: ClashGroup, name: string) {
@@ -250,12 +277,13 @@ defineExpose({ refresh });
             :key="m.id"
             class="px-3 py-1"
             :class="status?.api?.mode === m.id ? 'bg-accent/20 text-accent' : 'text-ink-2 hover:bg-panel-2'"
+            :disabled="!!busy"
             @click="setMode(m.id)"
           >
             {{ m.label }}
           </button>
         </div>
-        <span class="text-ink-3">（此处切换不写入 Verge 设置，重启 Verge 后恢复）</span>
+        <span class="text-ink-3">{{ busy === 'mode' ? '切换中，正在重启 Clash Verge…' : '（切换会同步到 Verge 并重启它）' }}</span>
       </div>
       <div class="grid gap-2 md:grid-cols-2">
         <div v-for="g in groups" :key="g.name" class="rounded border border-line bg-base p-2.5 text-sm">
@@ -273,6 +301,16 @@ defineExpose({ refresh });
             {{ g.delays[g.now] ? `${g.delays[g.now]} ms` : '未测速 / 超时' }}
           </div>
         </div>
+      </div>
+    </div>
+
+    <!-- 导入订阅 -->
+    <div v-if="status?.installed" class="mt-4 rounded border border-line bg-base p-3 text-sm">
+      <div class="mb-2 font-medium">导入订阅（交给 Clash Verge 自己下载保存，订阅链接不经过本服务存储）</div>
+      <div class="flex flex-wrap gap-2">
+        <input v-model="subUrl" class="input min-w-64 flex-1 font-mono" placeholder="https://… 订阅链接" />
+        <input v-model="subName" class="input w-40" placeholder="名称（可空）" />
+        <button class="btn btn-sm" :disabled="!subValid" @click="importSub"><Download />导入</button>
       </div>
     </div>
 

@@ -81,9 +81,7 @@ export async function attempt<T>(fn: () => Promise<T>, okText?: string): Promise
 /** 在线更新前二次确认：更新会在新窗口直接执行，失败时可能导致工具暂时不可用 */
 export function confirmUpdate(name: string, version?: string, latest?: string): boolean {
   return confirm(
-    `更新 ${name}${version ? `（当前 ${version}${latest ? ` → ${latest}` : ''}）` : ''}？
-
-` +
+    `更新 ${name}${version ? `（当前 ${version}${latest ? ` → ${latest}` : ''}）` : ''}？\n\n` +
       `将在新窗口执行官方更新命令。请先关闭正在运行的 ${name}，否则可能因文件被占用而更新失败。`,
   );
 }
