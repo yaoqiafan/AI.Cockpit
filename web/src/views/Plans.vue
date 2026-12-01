@@ -180,6 +180,28 @@ async function duplicate(p: Plan) {
           <label class="label">小模型（haiku 档，可选）</label>
           <input v-model="editing.smallModel" class="input font-mono" list="plan-models" placeholder="留空与主模型相同" />
         </div>
+        <div v-if="editing.toolId === 'claude-code' && editing.providerId">
+          <label class="label">上下文窗口（tokens，可选）</label>
+          <input
+            v-model.number="editing.options!.contextTokens"
+            type="number"
+            min="8000"
+            step="1000"
+            class="input font-mono"
+            list="ctx-sizes"
+            placeholder="留空则 Claude Code 按 100 万估算"
+          />
+          <datalist id="ctx-sizes">
+            <option value="128000" />
+            <option value="200000" />
+            <option value="256000" />
+            <option value="1000000" />
+          </datalist>
+          <p class="mt-1 text-xs text-ink-3">
+            第三方模型名 Claude Code 不认识，会提示「isn't recognized · context assumed to be 1m」并按 100 万估算；
+            填写模型真实的上下文大小（见服务商文档），自动压缩才会按时触发。
+          </p>
+        </div>
         <div>
           <label class="label">代理</label>
           <select v-model="editing.proxy" class="input">

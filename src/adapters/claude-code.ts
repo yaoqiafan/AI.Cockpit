@@ -42,6 +42,14 @@ function providerEnv(ctx: LaunchContext): { settingsEnv: Record<string, string>;
     settingsEnv.ANTHROPIC_DEFAULT_SONNET_MODEL = model;
     settingsEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL = ctx.plan?.smallModel || model;
   }
+  // 第三方模型名 Claude Code 不认识，会按 100 万 token 估算上下文（自动压缩可能触发太晚）；
+  // 方案里填了真实大小就经 CLAUDE_CODE_MAX_CONTEXT_TOKENS 告诉它。
+  // 模型名带 [1m] 时 Claude Code 固定按 100 万，要设得更小还需 CLAUDE_CODE_DISABLE_1M_CONTEXT=1
+  const ctxTokens = Number(ctx.plan?.options?.contextTokens);
+  if (Number.isInteger(ctxTokens) && ctxTokens >= 8000) {
+    settingsEnv.CLAUDE_CODE_MAX_CONTEXT_TOKENS = String(ctxTokens);
+    if (ctxTokens < 1_000_000 && /\[1m\]/i.test(`${model ?? ''}${ctx.plan?.smallModel ?? ''}`)) settingsEnv.CLAUDE_CODE_DISABLE_1M_CONTEXT = '1';
+  }
   if (ctx.apiKey) {
     procEnv.ANTHROPIC_AUTH_TOKEN = ctx.apiKey;
     procEnv.ANTHROPIC_API_KEY = null; // 两者同时存在时 Claude Code 会提示冲突
