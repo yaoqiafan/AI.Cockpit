@@ -24,12 +24,16 @@ export function isNewer(latest?: string, current?: string): boolean {
   return false;
 }
 
-/** npm 上某个包的最新版本（走默认代理） */
-export async function npmLatest(pkg: string): Promise<string> {
+/**
+ * npm 上某个包的最新版本（走默认代理）。
+ * @param registry 指定源（如本工具自己的私服）；省略时用「工具」页选择的 npm 镜像源
+ */
+export async function npmLatest(pkg: string, registry?: string): Promise<string> {
   const cfg = await loadConfig();
   const proxy = resolveProxy(cfg, 'auto', undefined, true);
-  // 冷启动的 npm 经代理首次查询可能要几十秒
-  const r = await run('npm', ['view', pkg, 'version'], { timeoutMs: 45_000, env: { ...proxyEnv(proxy), ...npmRegistryEnv(cfg) } });
+  const env = { ...proxyEnv(proxy), ...(registry ? { npm_config_registry: registry } : npmRegistryEnv(cfg)) };
+  // 冷启动的 npm 经代理首次查询可能要几十秒；--prefer-online 避免拿到本地缓存的旧元数据
+  const r = await run('npm', ['view', pkg, 'version', '--prefer-online'], { timeoutMs: 45_000, env });
   const v = r.stdout.trim().split(/\s+/).pop();
   if (r.timedOut) throw new Error(`npm view ${pkg} 超时`);
   if (r.code !== 0 || !parseVersion(v)) {

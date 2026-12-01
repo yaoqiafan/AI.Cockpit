@@ -27,9 +27,9 @@ import { capabilitiesOf } from '../adapters/types.js';
 import { listBackups, readBackup, restoreBackup } from '../core/backup.js';
 import { clearWhichCache } from '../core/exec.js';
 import { ensureDir, exists, newId } from '../core/fsutil.js';
-import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
+import { APP_DIR, HOME, PLUGIN_DIR } from '../core/paths.js';
 import { PROVIDER_PRESETS } from '../core/presets.js';
-import { clearLatestCache, isNewer, latestOf } from '../core/versions.js';
+import { clearLatestCache, isNewer, latestOf, npmLatest } from '../core/versions.js';
 import { NPM_MIRRORS, measureRegistry, normalizeRegistry } from '../core/npm-registry.js';
 import { checkProvider } from '../core/provider-check.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
@@ -49,7 +49,7 @@ import {
   type LaunchRequest,
 } from '../core/services.js';
 import { DEFAULT_PORT, loadConfig, updateConfig } from '../core/store.js';
-import { pickFile, pickFolder, spawnDetached } from '../core/terminal.js';
+import { openTerminal, pickFile, pickFolder, spawnDetached } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
 import { importSkill, listSkills, openSkillFolder, readSkillDoc, removeSkill, shareSkill, unshareSkill } from '../core/skills.js';
 import { installSkillCli, loginSkillCli, skillCliStatus } from '../core/skill-cli.js';
@@ -66,7 +66,16 @@ import {
 } from '../core/service.js';
 
 // 版本号唯一来源：package.json（src/server 与 dist/server 到根目录的相对层级相同）
-export const APP_VERSION: string = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+const PKG = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
+  name: string;
+  version: string;
+  publishConfig?: { registry?: string };
+};
+export const APP_VERSION: string = PKG.version;
+const APP_NAME = PKG.name;
+/** 自更新使用发布时的私服 */
+const APP_REGISTRY = PKG.publishConfig?.registry ?? 'https://registry.npmjs.org/';
+let selfLatest: { at: number; latest?: string; error?: string } | null = null;
 
 type Body<T> = { Body: T };
 type Id = { Params: { id: string } };
@@ -113,6 +122,41 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
       memoryMB: Math.round(process.memoryUsage().rss / 1048576),
       autostart: await autostartStatus(),
     };
+  });
+
+  // ---- 自更新：从发布用的私服查最新版本，在新窗口 npm install -g；postinstall 会自动重启服务 ----
+  /** 服务是否从 npm 全局安装目录运行（开发目录运行时升级影响不到当前进程） */
+  const globalInstall = /[\\/]node_modules[\\/]aicockpit-go[\\/]/i.test(CLI_PATH);
+
+  app.get<{ Querystring: { force?: string } }>('/api/server/latest', async (req) => {
+    const now = Date.now();
+    if (req.query.force === '1' || !selfLatest || now - selfLatest.at > (selfLatest.error ? 60_000 : 30 * 60_000)) {
+      try {
+        selfLatest = { at: now, latest: await npmLatest(APP_NAME, APP_REGISTRY) };
+      } catch (e) {
+        selfLatest = { at: now, error: (e as Error).message };
+      }
+    }
+    return {
+      current: APP_VERSION,
+      latest: selfLatest.latest,
+      error: selfLatest.error,
+      registry: APP_REGISTRY,
+      updateAvailable: isNewer(selfLatest.latest, APP_VERSION),
+      globalInstall,
+    };
+  });
+
+  app.post<{ Body: { version?: unknown } }>('/api/server/update', async (req) => {
+    const v = str(req.body?.version, 'version', false) || 'latest';
+    if (!/^(latest|\d+\.\d+\.\d+[\w.-]*)$/.test(v)) throw httpError(400, '版本号格式不正确');
+    await openTerminal({
+      title: `aicockpit-go 升级到 ${v}`,
+      cwd: HOME,
+      command: 'npm',
+      args: ['install', '-g', `${APP_NAME}@${v}`, '--registry', APP_REGISTRY],
+    });
+    return { ok: true, globalInstall };
   });
 
   app.put<{ Body: { enabled?: unknown } }>('/api/server/autostart', async (req) => {

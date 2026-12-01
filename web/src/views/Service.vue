@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Activity, AlertTriangle, Clock, Cpu, FileText, Power, PowerOff, RefreshCw, RotateCw, Terminal, Zap } from 'lucide-vue-next';
+import { Activity, AlertTriangle, ArrowUpCircle, Clock, Cpu, FileText, Power, PowerOff, RefreshCw, RotateCw, Terminal, Zap } from 'lucide-vue-next';
 import { attempt, get, post, put, toast } from '../api';
 import Modal from '../components/Modal.vue';
 import StatusDot from '../components/StatusDot.vue';
@@ -115,8 +115,53 @@ const facts = computed(() => {
   ];
 });
 
+// ---------------- 自更新 ----------------
+interface SelfUpdate {
+  current: string;
+  latest?: string;
+  error?: string;
+  registry: string;
+  updateAvailable: boolean;
+  globalInstall: boolean;
+}
+const upd = ref<SelfUpdate | null>(null);
+const checking = ref(false);
+const updating = ref(false);
+
+async function checkUpdate(force = false) {
+  checking.value = true;
+  const r = await attempt(() => get<SelfUpdate>(`/server/latest${force ? '?force=1' : ''}`));
+  if (r) upd.value = r;
+  checking.value = false;
+}
+
+async function selfUpdate() {
+  const u = upd.value;
+  if (!u?.latest) return;
+  if (!confirm(`升级 aicockpit-go：v${u.current} → v${u.latest}？\n\n将在新窗口执行 npm install -g（源 ${u.registry}），安装完成后服务自动重启，页面随后自动刷新。`)) return;
+  if (!(await attempt(() => post('/server/update', { version: u.latest })))) return;
+  updating.value = true;
+  // 等待新版本的服务起来（npm 安装可能要几分钟）
+  for (let i = 0; i < 200; i++) {
+    await sleep(3000);
+    try {
+      const cur = await get<ServerState>('/server');
+      if (cur.version !== u.current) {
+        toast(`已升级到 v${cur.version}`);
+        location.reload();
+        return;
+      }
+    } catch {
+      /* 重启中 */
+    }
+  }
+  updating.value = false;
+  toast('等待升级超时，请查看升级窗口的输出', 'err', 8000);
+}
+
 onMounted(() => {
   void load().catch(() => {});
+  void checkUpdate();
   timer = setInterval(() => {
     now.value = Date.now();
   }, 1000);
@@ -169,6 +214,33 @@ onBeforeUnmount(() => clearInterval(timer));
           <dd class="min-w-0 truncate font-mono text-[0.875rem]" :title="f.value">{{ f.value }}</dd>
         </div>
       </dl>
+    </section>
+
+    <!-- 版本与升级 -->
+    <section v-if="s && phase === 'running'" class="panel p-5">
+      <div class="flex flex-wrap items-center gap-4">
+        <div class="min-w-0 flex-1">
+          <h3 class="flex items-center gap-2 font-semibold"><ArrowUpCircle class="text-accent" />版本与升级</h3>
+          <p class="mt-1 text-sm text-ink-2">
+            当前 v{{ s.version }}
+            <template v-if="upd?.latest">
+              · 私服最新 v{{ upd.latest }}
+              <span v-if="upd.updateAvailable" class="tag ml-1 border-accent/50 text-accent">有新版本</span>
+              <span v-else class="tag ml-1 border-ok/40 text-ok">已是最新</span>
+            </template>
+            <span v-else-if="upd?.error" class="text-bad"> · 检查失败：{{ upd.error }}</span>
+            <span v-else class="text-ink-3"> · 检查中…</span>
+          </p>
+          <p v-if="upd && !upd.globalInstall" class="mt-1 text-sm text-warn">
+            当前服务不是从 npm 全局安装目录运行的（如开发目录），升级只更新全局安装，不影响正在运行的这一份。
+          </p>
+          <p v-if="phase === 'running' && updating" class="mt-1 text-sm text-ink-2">已在新窗口执行升级，安装完成后服务会自动重启，本页随后自动刷新…</p>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn btn-sm" :disabled="checking" @click="checkUpdate(true)"><RefreshCw :class="checking && 'animate-spin'" />检查更新</button>
+          <button v-if="upd?.updateAvailable" class="btn-primary btn-sm" :disabled="updating" @click="selfUpdate"><ArrowUpCircle />升级到 v{{ upd.latest }}</button>
+        </div>
+      </div>
     </section>
 
     <!-- 开机自启 -->
