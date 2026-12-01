@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Activity, AlertTriangle, ArrowUpCircle, Clock, Cpu, FileText, Power, PowerOff, RefreshCw, RotateCw, Terminal, Zap } from 'lucide-vue-next';
+import { Activity, AlertTriangle, ArrowRightLeft, ArrowUpCircle, Clock, Cpu, Download, FileText, Power, PowerOff, RefreshCw, RotateCw, Terminal, Upload, Zap } from 'lucide-vue-next';
+import type { MigrationBundle } from '../../../src/shared/types';
 import { attempt, get, post, put, toast } from '../api';
+import { refreshAll } from '../store';
 import Modal from '../components/Modal.vue';
 import StatusDot from '../components/StatusDot.vue';
 
@@ -114,6 +116,53 @@ const facts = computed(() => {
     { icon: Clock, label: '启动时间', value: v.startedAt ? new Date(v.startedAt).toLocaleString() : '-' },
   ];
 });
+
+// ---------------- 配置迁移 ----------------
+const exportPw = ref('');
+const importPw = ref('');
+const overwrite = ref(false);
+const bundle = ref<MigrationBundle | null>(null);
+
+async function doExport() {
+  const b = await attempt(() => post<MigrationBundle>('/migrate/export', { password: exportPw.value || undefined }));
+  if (!b) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' }));
+  a.download = `aicockpit-config-${b.exportedAt.slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  toast(b.withKeys ? '已导出（密钥已用密码加密）' : '已导出（不含密钥）');
+  exportPw.value = '';
+}
+
+async function pickBundle(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  bundle.value = null;
+  if (!f) return;
+  try {
+    const b = JSON.parse(await f.text()) as MigrationBundle;
+    if (b.format !== 'aicockpit-go/config-bundle') throw new Error();
+    bundle.value = b;
+  } catch {
+    toast('不是 aicockpit-go 的配置迁移文件', 'err');
+  }
+}
+
+async function doImport() {
+  const r = await attempt(() =>
+    post<{ added: Record<string, number>; replaced: Record<string, number>; skipped: Record<string, number>; keysImported: number }>('/migrate/import', {
+      bundle: bundle.value,
+      password: importPw.value || undefined,
+      overwrite: overwrite.value,
+    }),
+  );
+  if (!r) return;
+  const fmt = (m: Record<string, number>) => Object.entries(m).map(([k, v]) => `${k} ${v}`).join('、') || '无';
+  toast(`导入完成：新增 ${fmt(r.added)}；覆盖 ${fmt(r.replaced)}；跳过 ${fmt(r.skipped)}；密钥 ${r.keysImported} 个`, 'ok', 10_000);
+  bundle.value = null;
+  importPw.value = '';
+  await refreshAll();
+}
 
 // ---------------- 自更新 ----------------
 interface SelfUpdate {
@@ -239,6 +288,35 @@ onBeforeUnmount(() => clearInterval(timer));
         <div class="flex gap-2">
           <button class="btn btn-sm" :disabled="checking" @click="checkUpdate(true)"><RefreshCw :class="checking && 'animate-spin'" />检查更新</button>
           <button v-if="upd?.updateAvailable" class="btn-primary btn-sm" :disabled="updating" @click="selfUpdate"><ArrowUpCircle />升级到 v{{ upd.latest }}</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 配置迁移 -->
+    <section v-if="s && phase === 'running'" class="panel p-5">
+      <h3 class="flex items-center gap-2 font-semibold"><ArrowRightLeft class="text-accent" />配置迁移</h3>
+      <p class="mt-1 text-sm text-ink-2">
+        把方案、模型服务、代理、工作区、npm 源和 Clash 下载源打包成一个文件，在另一台电脑导入。工具可执行文件路径与机器相关，不导出。
+        密钥在本机绑定当前 Windows 用户加密，换电脑无法直接使用：不设密码则不导出密钥；设密码则用该密码加密后一并导出。
+      </p>
+      <div class="mt-3 grid gap-4 md:grid-cols-2">
+        <div class="rounded border border-line bg-base p-3 text-sm">
+          <div class="mb-2 font-medium">导出</div>
+          <input v-model="exportPw" type="password" class="input" placeholder="密码（可空；至少 6 位，用于加密密钥）" autocomplete="new-password" />
+          <button class="btn btn-sm mt-2" :disabled="!!exportPw && exportPw.length < 6" @click="doExport"><Download />导出配置文件</button>
+        </div>
+        <div class="rounded border border-line bg-base p-3 text-sm">
+          <div class="mb-2 font-medium">导入</div>
+          <input type="file" accept=".json,application/json" class="block w-full text-sm text-ink-2" @change="pickBundle" />
+          <template v-if="bundle">
+            <p class="mt-2 text-ink-3">
+              {{ bundle.exportedAt.slice(0, 10) }} 由 v{{ bundle.appVersion }} 导出：{{ bundle.plans.length }} 个方案、{{ bundle.providers.length }} 个模型服务、{{ bundle.proxies.length }} 个代理
+              {{ bundle.withKeys ? '· 含加密的密钥' : '· 不含密钥' }}
+            </p>
+            <input v-if="bundle.withKeys" v-model="importPw" type="password" class="input mt-2" placeholder="导出时设置的密码" autocomplete="off" />
+            <label class="mt-2 flex items-center gap-1.5"><input v-model="overwrite" type="checkbox" class="accent-accent" />同名（同 id）项覆盖本机现有配置</label>
+            <button class="btn-primary btn-sm mt-2" :disabled="bundle.withKeys && !importPw" @click="doImport"><Upload />导入</button>
+          </template>
         </div>
       </div>
     </section>

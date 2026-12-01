@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { PROTOCOLS, type ClashSettings, type McpServer, type McpToolId, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
+import { PROTOCOLS, type ClashSettings, type McpServer, type McpToolId, type MigrationBundle, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
 import {
   DEFAULT_CLASH_SETTINGS,
   applyController,
@@ -35,6 +35,7 @@ import { checkProvider } from '../core/provider-check.js';
 import { runDoctor, runDoctorFix } from '../core/doctor.js';
 import { addMcp, listMcp, removeMcp, syncMcp } from '../core/mcp.js';
 import { getUsage } from '../core/usage.js';
+import { exportBundle, importBundle } from '../core/migrate.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
 import { mask, protect } from '../core/secrets.js';
 import {
@@ -204,6 +205,22 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Querystring: { lines?: string } }>('/api/server/log', async (req) => {
     const n = Math.min(2000, Math.max(10, Number(req.query.lines) || 200));
     return { file: LOG_FILE, text: await tailLog(n) };
+  });
+
+  // ---- 配置迁移包 ----
+  app.post<Body<{ password?: unknown }>>('/api/migrate/export', async (req) => {
+    const pw = typeof req.body?.password === 'string' && req.body.password ? req.body.password : undefined;
+    if (pw && pw.length < 6) throw httpError(400, '密码至少 6 位');
+    return exportBundle(await loadConfig(), APP_VERSION, pw);
+  });
+  app.post<Body<{ bundle?: MigrationBundle; password?: unknown; overwrite?: unknown }>>('/api/migrate/import', async (req) => {
+    if (!req.body?.bundle) throw httpError(400, '缺少迁移包');
+    const pw = typeof req.body.password === 'string' && req.body.password ? req.body.password : undefined;
+    try {
+      return await importBundle(req.body.bundle, pw, req.body.overwrite === true);
+    } catch (e) {
+      throw httpError(400, (e as Error).message);
+    }
   });
 
   // 先回复再退出，保证请求方收到响应

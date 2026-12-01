@@ -388,3 +388,22 @@ export interface UsageSummary {
   /** ccusage 没有价格的模型（费用按 0 计） */
   unpricedModels: string[];
 }
+
+// ---------------- 配置迁移 ----------------
+
+export interface MigrationBundle {
+  format: 'aicockpit-go/config-bundle';
+  version: 1;
+  exportedAt: string;
+  appVersion: string;
+  /** 是否含用密码加密的密钥 */
+  withKeys: boolean;
+  proxies: ProxyEntry[];
+  defaultProxyId?: string;
+  /** apiKeyEnc 不导出；设了密码时含 apiKeySealed */
+  providers: Array<Omit<ProviderRecord, 'apiKeyEnc'> & { apiKeySealed?: string }>;
+  plans: Plan[];
+  workspaces: Workspace[];
+  npmRegistry?: string;
+  clash?: ClashSettings;
+}
