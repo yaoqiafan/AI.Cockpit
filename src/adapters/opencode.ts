@@ -112,8 +112,9 @@ export const opencode: ToolAdapter = {
   },
 
   // V2 的 npm 包是 @opencode/cli（opencode-ai 是 V1 旧包，装错会降级）
-  installCommand: () => ({ command: 'npm', args: ['install', '-g', '@opencode/cli'] }),
-  updateCommand: () => ({ command: EXE(), args: ['upgrade'] }),
+  installCommand: () => ({ command: 'npm', args: ['install', '-g', '@opencode/cli'], npm: true }),
+  // npm 安装的 opencode 升级时内部执行 npm install -g @opencode/cli@<版本>（见其日志）
+  updateCommand: () => ({ command: EXE(), args: ['upgrade'], npm: true }),
   // opencode upgrade 本身也以 npm 上 @opencode/cli 的 latest 为准（见其日志 "update check"）
   latestVersion: () => npmLatest('@opencode/cli'),
 

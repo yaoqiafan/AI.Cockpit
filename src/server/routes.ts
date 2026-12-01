@@ -28,7 +28,8 @@ import { clearWhichCache } from '../core/exec.js';
 import { ensureDir, exists, newId } from '../core/fsutil.js';
 import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
 import { PROVIDER_PRESETS } from '../core/presets.js';
-import { isNewer, latestOf } from '../core/versions.js';
+import { clearLatestCache, isNewer, latestOf } from '../core/versions.js';
+import { NPM_MIRRORS, measureRegistry, normalizeRegistry } from '../core/npm-registry.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
 import { mask, protect } from '../core/secrets.js';
 import {
@@ -234,6 +235,30 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/tools/reload', async () => {
     await loadAdapters();
     return { ok: true, errors: adapterLoadErrors() };
+  });
+
+  // ---- npm 镜像源（经 npm 安装/更新的工具） ----
+  app.get('/api/npm-registry', async () => ({ current: (await loadConfig()).npmRegistry ?? '', mirrors: NPM_MIRRORS }));
+
+  app.put<Body<{ url?: unknown }>>('/api/npm-registry', async (req) => {
+    let url: string;
+    try {
+      url = normalizeRegistry(typeof req.body?.url === 'string' ? req.body.url : '');
+    } catch (e) {
+      throw httpError(400, (e as Error).message);
+    }
+    await updateConfig((cfg) => {
+      if (url) cfg.npmRegistry = url;
+      else delete cfg.npmRegistry;
+    });
+    clearLatestCache();
+    return { current: url };
+  });
+
+  app.post<Body<{ urls?: unknown }>>('/api/npm-registry/test', async (req) => {
+    const cfg = await loadConfig();
+    const urls = Array.isArray(req.body?.urls) ? req.body.urls.filter((u): u is string => typeof u === 'string') : NPM_MIRRORS.map((m) => m.url);
+    return Promise.all(urls.slice(0, 10).map((u) => measureRegistry(cfg, normalizeRegistry(u))));
   });
 
   /** 各工具最新版本；updateAvailable 只在最新版本高于已安装版本时为 true */

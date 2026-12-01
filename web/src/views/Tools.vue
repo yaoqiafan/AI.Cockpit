@@ -3,6 +3,7 @@ import { ArrowUpCircle, Download, FolderOpen, HardDrive, Puzzle, RefreshCw, Sett
 import { onMounted, ref } from 'vue';
 import type { ToolView } from '../../../src/shared/types';
 import { attempt, confirmUpdate, post, toast } from '../api';
+import NpmRegistry from '../components/NpmRegistry.vue';
 import StatusDot from '../components/StatusDot.vue';
 import ToolBadge from '../components/ToolBadge.vue';
 import { refreshLatest, refreshTools, refreshWorkspaces, store, updateState } from '../store';
@@ -87,6 +88,8 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <NpmRegistry />
 
     <section class="panel p-4">
       <h2 class="sec-title"><Puzzle />扩展：接入其他 AI 工具</h2>

@@ -1,5 +1,6 @@
 import type { ToolAdapter } from '../adapters/types.js';
 import { run } from './exec.js';
+import { npmRegistryEnv } from './npm-registry.js';
 import { proxyEnv, resolveProxy } from './proxy.js';
 import { loadConfig } from './store.js';
 
@@ -28,7 +29,7 @@ export async function npmLatest(pkg: string): Promise<string> {
   const cfg = await loadConfig();
   const proxy = resolveProxy(cfg, 'auto', undefined, true);
   // 冷启动的 npm 经代理首次查询可能要几十秒
-  const r = await run('npm', ['view', pkg, 'version'], { timeoutMs: 45_000, env: proxyEnv(proxy) });
+  const r = await run('npm', ['view', pkg, 'version'], { timeoutMs: 45_000, env: { ...proxyEnv(proxy), ...npmRegistryEnv(cfg) } });
   const v = r.stdout.trim().split(/\s+/).pop();
   if (r.timedOut) throw new Error(`npm view ${pkg} 超时`);
   if (r.code !== 0 || !parseVersion(v)) {
@@ -44,6 +45,11 @@ export interface LatestInfo {
 }
 
 const cache = new Map<string, LatestInfo>();
+
+/** 切换 npm 源后清空，下次按新源重新查询 */
+export function clearLatestCache(): void {
+  cache.clear();
+}
 const inflight = new Map<string, Promise<LatestInfo>>();
 
 export async function latestOf(a: ToolAdapter, force = false): Promise<LatestInfo | undefined> {

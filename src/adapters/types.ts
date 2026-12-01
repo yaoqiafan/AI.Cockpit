@@ -49,6 +49,8 @@ export interface ToolCommand {
   command: string;
   args: string[];
   env?: Record<string, string | null>;
+  /** 命令内部会调用 npm 下载：注入「工具」页选择的 npm 镜像源 */
+  npm?: boolean;
 }
 
 type MaybePromise<T> = T | Promise<T>;

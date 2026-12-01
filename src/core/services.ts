@@ -6,6 +6,7 @@ import type { LaunchContext, ToolAdapter, ToolCommand } from '../adapters/types.
 import { backupFile } from './backup.js';
 import { exists, readText, writeFileAtomic } from './fsutil.js';
 import { HOME } from './paths.js';
+import { npmRegistryEnv } from './npm-registry.js';
 import { proxyEnv, proxyUrl, resolveProxy } from './proxy.js';
 import { loadConfig } from './store.js';
 import { unprotect } from './secrets.js';
@@ -87,7 +88,8 @@ export async function launch(req: LaunchRequest): Promise<{ notes: string[]; cwd
 export async function runToolCommand(adapter: ToolAdapter, cmd: ToolCommand, title: string): Promise<void> {
   const cfg = await loadConfig();
   const proxy = resolveProxy(cfg, 'auto', undefined, adapter.defaultUseProxy ?? true);
-  await openTerminal({ title, cwd: cfg.lastWorkspace || HOME, command: cmd.command, args: cmd.args, env: { ...proxyEnv(proxy), ...(cmd.env ?? {}) } });
+  const npmEnv = cmd.npm ? npmRegistryEnv(cfg) : {};
+  await openTerminal({ title, cwd: cfg.lastWorkspace || HOME, command: cmd.command, args: cmd.args, env: { ...proxyEnv(proxy), ...npmEnv, ...(cmd.env ?? {}) } });
 }
 
 /** 本地安装包 → 安装命令：先问适配器，适配器不处理时按通用规则 */
@@ -101,7 +103,8 @@ export async function localInstallCommand(adapter: ToolAdapter, file: string): P
   }
   const custom = adapter.localInstall?.(file);
   if (custom) return custom;
-  if (lower.endsWith('.tgz') || lower.endsWith('.tar.gz')) return { command: 'npm', args: ['install', '-g', file] };
+  // 安装 .tgz 时 npm 仍会联网下载依赖，同样使用所选镜像
+  if (lower.endsWith('.tgz') || lower.endsWith('.tar.gz')) return { command: 'npm', args: ['install', '-g', file], npm: true };
   if (lower.endsWith('.msi')) return { command: 'msiexec.exe', args: ['/i', file] };
   if (lower.endsWith('.exe')) return { command: file, args: [] };
   throw httpError(400, '无法识别的安装包类型');

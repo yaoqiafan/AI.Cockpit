@@ -76,6 +76,8 @@ export interface AppConfig {
   toolOverrides?: Record<string, { exePath?: string }>;
   /** Clash Verge 安装包下载源 */
   clash?: ClashSettings;
+  /** npm 镜像源（经 npm 安装/更新的工具使用）；空表示跟随用户的 npm 配置 */
+  npmRegistry?: string;
   settings: {
     port: number;
   };
