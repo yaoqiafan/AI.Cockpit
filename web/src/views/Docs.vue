@@ -9,8 +9,12 @@ const toc = [
   { id: 'plans', label: '方案与启动' },
   { id: 'providers', label: '模型服务' },
   { id: 'proxy', label: '代理' },
+  { id: 'clash', label: 'Clash Verge' },
   { id: 'sessions', label: '会话历史' },
   { id: 'tools', label: '工具管理' },
+  { id: 'mcp', label: 'MCP 服务' },
+  { id: 'usage', label: '用量汇总' },
+  { id: 'doctor', label: '环境体检' },
   { id: 'skills', label: '技能（Skills）' },
   { id: 'offline', label: '本地安装（离线）' },
   { id: 'claude', label: 'Claude Code 说明' },
@@ -133,7 +137,12 @@ onUnmounted(() => observer?.disconnect());
         <ul>
           <li><b>API Key</b> 用 Windows DPAPI 加密后保存，只有当前 Windows 账号能解密；界面只显示脱敏后的提示，编辑时留空表示不修改。</li>
           <li><b>需要走代理</b>：国外服务勾选，国内服务（DeepSeek、智谱）不勾选。方案代理为「自动」时据此决定。</li>
-          <li>「测试」按钮会按该服务的代理设置请求各个端点，任意 HTTP 响应都视为可达（返回 401/404 也说明网络通）。</li>
+          <li>
+            <b>测试</b>：除了检查端点能否连上（分别测直连和经默认代理，并给出「是否需要代理」的建议），还会用真实请求验证密钥与模型：
+            Anthropic 端点发一个 <code>max_tokens=1</code> 的请求；OpenAI 端点先查模型列表，列表里没有再发一个最小请求；Gemini 端点查模型列表。
+            结果归类为密钥无效、余额不足、限流、模型不存在、端点路径不对等，会消耗极少量 token。卡片上可选择测试哪个模型。
+          </li>
+          <li>「<RouterLink to="/plans">方案</RouterLink>」列表的「测试」按方案里的模型验证它的模型服务。</li>
         </ul>
       </section>
 
@@ -145,6 +154,24 @@ onUnmounted(() => observer?.disconnect());
           <li>启动时注入 <code>HTTPS_PROXY</code> / <code>HTTP_PROXY</code>，并设置 <code>NO_PROXY=localhost,127.0.0.1</code>。</li>
           <li>「测试」会检查端口连通性，并经代理请求 ipinfo.io，显示耗时、出口 IP 与归属地。</li>
           <li>在线安装、更新、登录等一次性命令使用默认代理。</li>
+          <li>进入代理页时会测试全部代理，一个都不可用时页面顶部会提示，可用下方的 Clash Verge 面板处理。</li>
+        </ul>
+      </section>
+
+      <!-- Clash -->
+      <section id="doc-clash">
+        <h2>Clash Verge</h2>
+        <ul>
+          <li><b>安装</b>：未安装时可下载 Clash Verge Rev v2.5.10 并打开正常安装界面。下载源可切换：对象存储（默认）、GitHub 加速镜像（前缀可改）、GitHub 直连；下载走直连，下完必须与官方 SHA-256 一致才会运行。</li>
+          <li>
+            <b>下发配置</b>：开启外部控制（<code>127.0.0.1:9097</code>）、把默认密钥 <code>set-your-secret</code> 换成随机密钥、允许本服务访问。
+            Verge 运行中会用内存里的配置覆盖文件，所以要先关闭 Verge、写入后再启动；每次都会弹窗确认，写入前自动备份。
+          </li>
+          <li><b>添加为代理</b>：把 Clash 的混合端口加入代理列表并设为默认。</li>
+          <li><b>模式切换</b>：立即对内核生效并断开现有连接，同时写入 Verge 的设置并重启 Verge。否则 Verge 界面仍显示旧模式，刷新订阅时还会被改回去。</li>
+          <li><b>节点与延迟</b>：切换策略组节点、一键测延迟。外部控制由本服务后台调用，密钥不经过浏览器。</li>
+          <li><b>导入订阅</b>：通过 Verge 的 <code>clash://install-config</code> 交给 Verge 自己下载保存，订阅链接不经本服务存储。</li>
+          <li><b>配置备份</b>：格式与 Verge「本地备份」相同（含订阅，请勿外传），可恢复本机备份或从文件恢复（如另一台电脑导出的备份）。</li>
         </ul>
       </section>
 
@@ -171,7 +198,41 @@ onUnmounted(() => observer?.disconnect());
           </li>
           <li><b>账号</b>：查看登录状态；「登录」会在新窗口中由工具自己完成，aicockpit-go 不接触账号密码。</li>
           <li><b>用量</b>：Claude Code 使用 <code>ccusage</code>（首次运行需要下载），opencode 使用 <code>opencode stats</code>。</li>
+          <li>
+            <b>更新检测</b>：opencode、Claude Code 查 npm 上的最新版本，Antigravity CLI 查官方安装脚本用的版本清单；只有确实有新版本时才提示并显示「更新」按钮。
+            Z Code、Antigravity 桌面版自带自动更新，不做检测。更新前会弹窗确认。
+          </li>
+          <li>
+            <b>npm 镜像源</b>：「工具」页可选 npm 官方 / npmmirror / 腾讯云 / 华为云 / 自定义，支持测速，作用于 opencode 的在线安装、更新和版本查询。
+            通过 <code>npm_config_registry</code> 注入，不改 <code>.npmrc</code>；Claude Code 原生版走官方渠道，不受影响。
+          </li>
         </ul>
+      </section>
+
+      <!-- MCP -->
+      <section id="doc-mcp">
+        <h2>MCP 服务</h2>
+        <ul>
+          <li>「<RouterLink to="/mcp">MCP</RouterLink>」汇总 Claude Code（用户级 <code>~/.claude.json</code>）与 opencode（<code>opencode.jsonc</code>）的 MCP 服务，可新增、同步到另一个工具、删除。</li>
+          <li>Claude Code 通过官方命令 <code>claude mcp add-json / remove --scope user</code> 写入，不直接改 <code>~/.claude.json</code>；opencode 写入 <code>mcp.servers</code>，保留注释并先备份。</li>
+          <li>页面只显示环境变量、请求头的键名（值可能含密钥），同步时按原值复制。修改后需重启对应工具。</li>
+        </ul>
+      </section>
+
+      <!-- 用量 -->
+      <section id="doc-usage">
+        <h2>用量汇总</h2>
+        <p>「<RouterLink to="/usage">用量</RouterLink>」用 ccusage 读取本机各工具（Claude Code、opencode、Antigravity、Z Code）的会话日志，按模型服务、按模型、按天汇总 token 与估算费用。模型名与「模型服务」里登记的模型匹配来归类；没有价格数据的模型费用按 0 计。</p>
+      </section>
+
+      <!-- 体检 -->
+      <section id="doc-doctor">
+        <h2>环境体检</h2>
+        <p>
+          「<RouterLink to="/doctor">环境体检</RouterLink>」一键检查：代理可用性、Clash 运行与默认密钥、同一工具多份安装（如原生 claude.exe 与 npm 版并存）、
+          工具与本服务的更新、opencode 后台服务版本是否与命令行一致（可一键重启服务）、npm 写死的代理与当前源、私服可达性、方案引用已删除的模型服务或缺少密钥、Node 版本。
+          结果按严重程度排序，附「去处理」链接。
+        </p>
       </section>
 
       <!-- 技能 -->
@@ -338,6 +399,11 @@ onUnmounted(() => observer?.disconnect());
           <li><b>访问令牌</b>：令牌保存在数据目录中，重启服务后不变，已打开的网页刷新即可继续使用。</li>
           <li><b>前台运行</b>：<code>aicockpit-go ui</code> 在当前窗口运行服务，输出直接显示在窗口中，关闭窗口即停止，适合排查问题。</li>
           <li><b>卸载前</b>：npm 卸载时不会执行清理脚本，请先运行 <code>aicockpit-go autostart off</code> 和 <code>aicockpit-go stop</code>。</li>
+          <li><b>自更新</b>：「服务」页显示私服上的最新版本，有新版本时一键升级：在新窗口执行 <code>npm install -g</code>，装完服务自动重启，页面自动刷新。</li>
+          <li>
+            <b>配置迁移</b>：导出方案、模型服务、代理、工作区、npm 源和 Clash 下载源，在另一台电脑导入（按 id 合并，可选覆盖）。
+            密钥绑定当前 Windows 用户加密：不设密码则不导出密钥；设密码则用 scrypt + AES-256-GCM 加密后一并导出，导入时输入同一密码。
+          </li>
         </ul>
         <p class="tip">服务停止后网页无法再启动它，需要在终端运行 <code>aicockpit-go</code>。</p>
       </section>
