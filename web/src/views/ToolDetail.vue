@@ -7,7 +7,7 @@ import { attempt, confirmUpdate, get, post, put, toast } from '../api';
 import Modal from '../components/Modal.vue';
 import StatusDot from '../components/StatusDot.vue';
 import ToolBadge from '../components/ToolBadge.vue';
-import { refreshTools, store } from '../store';
+import { refreshLatest, refreshTools, store, updateState } from '../store';
 
 const route = useRoute();
 const id = computed(() => String(route.params.id));
@@ -35,10 +35,11 @@ async function redetect() {
   busy.value = 'detect';
   await attempt(() => refreshTools(true));
   busy.value = '';
+  refreshLatest();
 }
 
 async function onlineAction(a: 'install' | 'update') {
-  if (a === 'update' && !confirmUpdate(tool.value?.name ?? id.value, tool.value?.detect?.version)) return;
+  if (a === 'update' && !confirmUpdate(tool.value?.name ?? id.value, tool.value?.detect?.version, store.latest[id.value]?.latest)) return;
   await attempt(() => post(`/tools/${id.value}/${a}`), `已在新窗口${a === 'install' ? '安装' : '更新'}，完成后点「重新检测」`);
 }
 
@@ -162,6 +163,7 @@ watch(
     loaded.add(key);
     if (tab.value === 'config') await loadFiles();
     if (tab.value === 'accounts') await loadAccounts();
+    if (tab.value === 'install') refreshLatest();
   },
   { immediate: true },
 );
@@ -217,9 +219,22 @@ watch(id, () => {
       <div class="panel p-4">
         <h3 class="flex items-center gap-2 font-semibold"><Download class="text-accent" />在线安装 / 更新</h3>
         <p class="mt-1 text-sm text-ink-2">在新窗口中执行官方安装或更新命令，使用默认代理。</p>
+        <p v-if="tool.detect?.installed && store.latest[tool.id]" class="mt-1 text-sm">
+          <span v-if="updateState(tool.id) === 'newer'" class="text-accent">有新版本 {{ store.latest[tool.id].latest }}（当前 {{ tool.detect.version }}）</span>
+          <span v-else-if="updateState(tool.id) === 'latest'" class="text-ok">已是最新版本 {{ store.latest[tool.id].latest }}</span>
+          <span v-else class="text-ink-3">无法获取最新版本：{{ store.latest[tool.id].error }}</span>
+          <button class="btn-ghost btn-sm ml-1" @click="refreshLatest(true)"><RefreshCw />检查更新</button>
+        </p>
         <div class="mt-3 flex gap-2">
           <button v-if="tool.capabilities.install" class="btn-primary" @click="onlineAction('install')"><Download />在线安装</button>
-          <button v-if="tool.capabilities.update" class="btn" :disabled="!tool.detect?.installed" @click="onlineAction('update')"><ArrowUpCircle />更新</button>
+          <button
+            v-if="tool.capabilities.update"
+            :class="updateState(tool.id) === 'newer' ? 'btn-primary' : 'btn'"
+            :disabled="!tool.detect?.installed"
+            @click="onlineAction('update')"
+          >
+            <ArrowUpCircle />{{ updateState(tool.id) === 'latest' ? '重新执行更新' : '更新' }}
+          </button>
         </div>
       </div>
 

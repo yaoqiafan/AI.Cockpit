@@ -7,6 +7,7 @@ import { run } from '../core/exec.js';
 import { exe, locate } from '../core/overrides.js';
 import { exists, readText, stripAnsi, writeFileAtomic } from '../core/fsutil.js';
 import { HOME } from '../core/paths.js';
+import { npmLatest } from '../core/versions.js';
 import type { LaunchContext, ToolAdapter } from './types.js';
 
 // 路径来自 `opencode debug paths`（opencode v2）
@@ -113,6 +114,8 @@ export const opencode: ToolAdapter = {
   // V2 的 npm 包是 @opencode/cli（opencode-ai 是 V1 旧包，装错会降级）
   installCommand: () => ({ command: 'npm', args: ['install', '-g', '@opencode/cli'] }),
   updateCommand: () => ({ command: EXE(), args: ['upgrade'] }),
+  // opencode upgrade 本身也以 npm 上 @opencode/cli 的 latest 为准（见其日志 "update check"）
+  latestVersion: () => npmLatest('@opencode/cli'),
 
   // 离线安装 npm 包 (.tgz，可用 `npm pack @opencode/cli` 在联网机器上生成)；
   // 免安装的 opencode.exe 请用「指定可执行文件路径」

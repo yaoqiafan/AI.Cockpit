@@ -28,6 +28,7 @@ import { clearWhichCache } from '../core/exec.js';
 import { ensureDir, exists, newId } from '../core/fsutil.js';
 import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
 import { PROVIDER_PRESETS } from '../core/presets.js';
+import { isNewer, latestOf } from '../core/versions.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
 import { mask, protect } from '../core/secrets.js';
 import {
@@ -233,6 +234,21 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/tools/reload', async () => {
     await loadAdapters();
     return { ok: true, errors: adapterLoadErrors() };
+  });
+
+  /** 各工具最新版本；updateAvailable 只在最新版本高于已安装版本时为 true */
+  app.get<{ Querystring: { force?: string } }>('/api/tools/latest', async (req) => {
+    const force = req.query.force === '1';
+    const out: Record<string, { latest?: string; error?: string; current?: string; updateAvailable: boolean }> = {};
+    await Promise.all(
+      allAdapters().map(async ({ adapter: a }) => {
+        const info = await latestOf(a, force);
+        if (!info) return;
+        const det = await a.detect().catch(() => undefined);
+        out[a.id] = { latest: info.latest, error: info.error, current: det?.version, updateAvailable: !!det?.installed && isNewer(info.latest, det.version) };
+      }),
+    );
+    return out;
   });
 
   app.post<{ Params: { id: string; action: string } }>('/api/tools/:id/:action(install|update|login)', async (req) => {

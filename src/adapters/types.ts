@@ -74,6 +74,8 @@ export interface ToolAdapter {
   /** 安装 / 更新命令：在新终端窗口执行，用户可看到进度 */
   installCommand?(): MaybePromise<ToolCommand>;
   updateCommand?(): MaybePromise<ToolCommand>;
+  /** 查询可更新到的最新版本（如 npm 上的最新版）；缺省时界面不判断是否有更新 */
+  latestVersion?(): Promise<string>;
 
   /**
    * 本地安装包（离线安装）。localInstallTypes 声明支持的扩展名；

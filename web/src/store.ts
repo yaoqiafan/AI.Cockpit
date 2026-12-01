@@ -16,7 +16,32 @@ export const store = reactive({
   version: '',
   pluginDir: '',
   pluginErrors: [] as string[],
+  /** 工具最新版本（只有支持检查的工具才有） */
+  latest: {} as Record<string, LatestView>,
 });
+
+export interface LatestView {
+  latest?: string;
+  error?: string;
+  current?: string;
+  updateAvailable: boolean;
+}
+
+/** 查询最新版本（后端缓存 30 分钟；force 跳过缓存）。失败不打扰用户 */
+export async function refreshLatest(force = false) {
+  try {
+    store.latest = await get<Record<string, LatestView>>(`/tools/latest${force ? '?force=1' : ''}`);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 'newer' 有新版本；'latest' 已是最新；'unknown' 不支持检查或检查失败 */
+export function updateState(id: string): 'newer' | 'latest' | 'unknown' {
+  const l = store.latest[id];
+  if (!l?.latest || l.error) return 'unknown';
+  return l.updateAvailable ? 'newer' : 'latest';
+}
 
 export async function refreshTools(detect = true) {
   store.tools = await get<ToolView[]>(`/tools${detect ? '?detect=1' : ''}`);

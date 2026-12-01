@@ -6,6 +6,7 @@ import { run } from '../core/exec.js';
 import { exe, locate } from '../core/overrides.js';
 import { exists, readText, stripAnsi, writeFileAtomic } from '../core/fsutil.js';
 import { HOME, RUNTIME_DIR } from '../core/paths.js';
+import { npmLatest } from '../core/versions.js';
 import type { LaunchContext, ToolAdapter } from './types.js';
 
 const CLAUDE_DIR = path.join(HOME, '.claude');
@@ -113,6 +114,8 @@ export const claudeCode: ToolAdapter = {
   // 官方推荐原生安装器；已安装后用内置的 claude update 更新
   installCommand: () => psInstaller('https://claude.ai/install.ps1'),
   updateCommand: () => ({ command: EXE(), args: ['update'] }),
+  // 原生版与 npm 版同步发布，用 npm 上的版本号判断
+  latestVersion: () => npmLatest('@anthropic-ai/claude-code'),
 
   // 离线安装：原生版 claude.exe 直接复制到 ~/.local/bin（不调用 `claude install`，它可能联网下载）；
   // npm 包 (.tgz) 走通用规则

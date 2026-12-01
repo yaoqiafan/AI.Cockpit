@@ -5,7 +5,7 @@ import type { ToolView } from '../../../src/shared/types';
 import { attempt, confirmUpdate, post, toast } from '../api';
 import StatusDot from '../components/StatusDot.vue';
 import ToolBadge from '../components/ToolBadge.vue';
-import { refreshTools, refreshWorkspaces, store } from '../store';
+import { refreshLatest, refreshTools, refreshWorkspaces, store, updateState } from '../store';
 
 const busy = ref(false);
 
@@ -13,10 +13,11 @@ async function detect() {
   busy.value = true;
   await attempt(() => refreshTools(true));
   busy.value = false;
+  refreshLatest();
 }
 
 async function action(t: ToolView, a: 'install' | 'update') {
-  if (a === 'update' && !confirmUpdate(t.name, t.detect?.version)) return;
+  if (a === 'update' && !confirmUpdate(t.name, t.detect?.version, store.latest[t.id]?.latest)) return;
   await attempt(() => post(`/tools/${t.id}/${a}`), `已在新窗口${a === 'install' ? '安装' : '更新'} ${t.name}，完成后点「重新检测」`);
 }
 
@@ -41,6 +42,7 @@ const capLabels: Record<string, string> = {
 
 onMounted(() => {
   if (!store.toolsDetected) detect();
+  else refreshLatest();
 });
 </script>
 
@@ -60,6 +62,10 @@ onMounted(() => {
             <span v-if="!t.builtin" class="tag border-warn/40 text-warn">插件</span>
             <span class="tag border-line-2 text-ink-3">{{ t.kind === 'desktop' ? '桌面应用' : '终端' }}</span>
             <span class="font-mono text-[0.8125rem] text-ink-3">{{ t.detect?.installed ? t.detect.version : t.detect ? '未安装' : '' }}</span>
+            <template v-if="t.detect?.installed">
+              <span v-if="updateState(t.id) === 'newer'" class="tag border-accent/50 text-accent">可更新到 {{ store.latest[t.id].latest }}</span>
+              <span v-else-if="updateState(t.id) === 'latest'" class="tag border-ok/40 text-ok">已是最新</span>
+            </template>
           </div>
           <div class="mt-0.5 text-sm text-ink-2">{{ t.description }}</div>
           <div class="mt-1.5 flex flex-wrap gap-1">
@@ -70,7 +76,13 @@ onMounted(() => {
           <button v-if="t.detect && !t.detect.installed && t.capabilities.install" class="btn-primary btn-sm" @click="action(t, 'install')"><Download />在线安装</button>
           <RouterLink v-if="t.detect && !t.detect.installed" :to="`/tools/${t.id}?tab=install`" class="btn btn-sm"><HardDrive />本地安装 / 指定路径</RouterLink>
           <span v-if="t.exeOverride" class="tag border-warn/40 text-warn" :title="t.exeOverride">自定义路径</span>
-          <button v-if="t.detect?.installed && t.capabilities.update" class="btn btn-sm" @click="action(t, 'update')"><ArrowUpCircle />更新</button>
+          <button
+            v-if="t.detect?.installed && t.capabilities.update && updateState(t.id) !== 'latest'"
+            :class="updateState(t.id) === 'newer' ? 'btn-primary btn-sm' : 'btn btn-sm'"
+            @click="action(t, 'update')"
+          >
+            <ArrowUpCircle />更新
+          </button>
           <RouterLink :to="`/tools/${t.id}`" class="btn btn-sm"><Settings2 />管理</RouterLink>
         </div>
       </div>
