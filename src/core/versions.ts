@@ -1,7 +1,8 @@
 import type { ToolAdapter } from '../adapters/types.js';
 import { run } from './exec.js';
 import { npmRegistryEnv } from './npm-registry.js';
-import { proxyEnv, resolveProxy } from './proxy.js';
+import { ProxyAgent, fetch as ufetch } from 'undici';
+import { proxyEnv, proxyUrl, resolveProxy } from './proxy.js';
 import { loadConfig } from './store.js';
 
 // =========================================================
@@ -40,6 +41,25 @@ export async function npmLatest(pkg: string, registry?: string): Promise<string>
     throw new Error((r.stderr.trim().split(/\r?\n/).pop() || `npm view ${pkg} 失败（退出码 ${r.code}）`).slice(0, 200));
   }
   return v!;
+}
+
+/** 从 JSON 清单读取 version 字段（走默认代理），如 Antigravity CLI 官方安装脚本使用的清单 */
+export async function manifestLatest(url: string): Promise<string> {
+  const cfg = await loadConfig();
+  const proxy = resolveProxy(cfg, 'auto', undefined, true);
+  const agent = proxy ? new ProxyAgent(proxyUrl(proxy)) : undefined;
+  try {
+    const res = await ufetch(url, { dispatcher: agent, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const v = ((await res.json()) as { version?: string }).version;
+    if (!parseVersion(v)) throw new Error('清单中没有版本号');
+    return v!;
+  } catch (e) {
+    const err = e as Error & { cause?: Error };
+    throw new Error(`获取版本清单失败：${err.cause?.message ?? err.message}`);
+  } finally {
+    agent?.close().catch(() => {});
+  }
 }
 
 export interface LatestInfo {

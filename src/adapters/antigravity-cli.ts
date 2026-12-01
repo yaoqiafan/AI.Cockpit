@@ -6,6 +6,7 @@ import { run } from '../core/exec.js';
 import { exists, readText, stripAnsi, writeFileAtomic } from '../core/fsutil.js';
 import { exe, locate } from '../core/overrides.js';
 import { HOME, RUNTIME_DIR } from '../core/paths.js';
+import { manifestLatest } from '../core/versions.js';
 import type { ToolAdapter } from './types.js';
 
 // =========================================================
@@ -76,6 +77,9 @@ export const antigravityCli: ToolAdapter = {
 
   installCommand: () => psInstaller('https://antigravity.google/cli/install.ps1'),
   updateCommand: () => ({ command: EXE(), args: ['update'] }),
+  // 与官方安装脚本 install.ps1 使用的清单相同
+  latestVersion: () =>
+    manifestLatest(`https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/windows_${process.arch === 'arm64' ? 'arm64' : 'amd64'}.json`),
 
   // 离线：在已安装的电脑上拷贝 %LOCALAPPDATA%\agy\bin\agy.exe
   localInstallTypes: ['.exe'],
