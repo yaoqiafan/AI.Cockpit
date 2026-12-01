@@ -3,6 +3,7 @@ import { computed, onMounted, ref, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   FolderOpen,
@@ -11,10 +12,12 @@ import {
   History,
   Info,
   Menu,
+  Plug,
   Power,
   Puzzle,
   Rocket,
   Server,
+  Stethoscope,
   Wrench,
   X,
   XCircle,
@@ -63,6 +66,7 @@ const groups: Array<{ title: string; items: NavItem[] }> = [
       { to: '/', label: '驾驶舱', icon: Gauge, desc: '一键启动方案，查看工具状态' },
       { to: '/plans', label: '方案', icon: Rocket, desc: '工具 × 模型服务 × 代理，打包成一键启动项' },
       { to: '/sessions', label: '会话历史', icon: History, desc: '跨工具浏览、恢复、清理会话' },
+      { to: '/usage', label: '用量', icon: BarChart3, desc: '各工具的 token 用量与费用汇总' },
     ],
   },
   {
@@ -71,6 +75,7 @@ const groups: Array<{ title: string; items: NavItem[] }> = [
       { to: '/providers', label: '模型服务', icon: Server, desc: 'API 端点与密钥，可被多个方案复用' },
       { to: '/tools', label: '工具', icon: Wrench, desc: '安装、配置、账号与用量' },
       { to: '/skills', label: '技能', icon: Puzzle, desc: '各工具的 Skill 一览，一键共享给其他工具' },
+      { to: '/mcp', label: 'MCP', icon: Plug, desc: '各工具的 MCP 服务一览，一键同步给其他工具' },
       { to: '/proxies', label: '代理', icon: Globe, desc: '多组 HTTP 代理与连通性测试' },
       { to: '/workspaces', label: '工作区', icon: FolderOpen, desc: '常用项目目录' },
     ],
@@ -78,7 +83,8 @@ const groups: Array<{ title: string; items: NavItem[] }> = [
   {
     title: '系统',
     items: [
-      { to: '/service', label: '服务', icon: Power, desc: '服务状态、开机自启、重启与停止' },
+      { to: '/doctor', label: '环境体检', icon: Stethoscope, desc: '一键检查代理、重复安装、更新、npm 与私服等常见问题' },
+      { to: '/service', label: '服务', icon: Power, desc: '服务状态、开机自启、升级、配置迁移' },
       { to: '/docs', label: '使用文档', icon: BookOpen, desc: '功能说明、离线安装与插件开发' },
     ],
   },

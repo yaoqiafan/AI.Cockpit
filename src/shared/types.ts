@@ -311,3 +311,80 @@ export interface ProviderCheck {
   proxyAdvice?: string;
   results: Record<string, ProtocolCheck>;
 }
+
+// ---------------- 环境体检 ----------------
+
+export interface DoctorItem {
+  id: string;
+  /** 检查项分组（代理、Clash Verge、npm…） */
+  group?: string;
+  level: 'ok' | 'info' | 'warn' | 'error';
+  title: string;
+  detail?: string;
+  /** 可处理该问题的页面 */
+  link?: string;
+  /** 可一键执行的修复动作 id */
+  fix?: string;
+  fixLabel?: string;
+}
+
+// ---------------- MCP ----------------
+
+export type McpToolId = 'claude-code' | 'opencode';
+
+export interface McpServer {
+  name: string;
+  /** stdio = 本地命令；http / sse = 远程 */
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+  /** opencode 中被禁用 */
+  disabled?: boolean;
+}
+
+export interface McpEntry {
+  name: string;
+  /** 各工具中的定义（env / headers 的值已隐去） */
+  tools: Partial<Record<McpToolId, McpServer>>;
+  /** 两个工具中都有但定义不同 */
+  differs: boolean;
+}
+
+// ---------------- 用量 ----------------
+
+export interface UsageGroup {
+  name: string;
+  inputTokens: number;
+  outputTokens: number;
+  /** 缓存创建 + 缓存读取 */
+  cacheTokens: number;
+  cost: number;
+}
+
+export interface UsageDay {
+  date: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheTokens: number;
+  cost: number;
+  models: string[];
+}
+
+export interface UsageSummary {
+  days: number;
+  since: string;
+  /** 统计到的工具（claude / opencode） */
+  agents: string[];
+  totalCost: number;
+  totalInput: number;
+  totalOutput: number;
+  totalCache: number;
+  daily: UsageDay[];
+  byModel: UsageGroup[];
+  byProvider: UsageGroup[];
+  /** ccusage 没有价格的模型（费用按 0 计） */
+  unpricedModels: string[];
+}

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { PROTOCOLS, type ClashSettings, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
+import { PROTOCOLS, type ClashSettings, type McpServer, type McpToolId, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
 import {
   DEFAULT_CLASH_SETTINGS,
   applyController,
@@ -32,6 +32,9 @@ import { PROVIDER_PRESETS } from '../core/presets.js';
 import { clearLatestCache, isNewer, latestOf, npmLatest } from '../core/versions.js';
 import { NPM_MIRRORS, measureRegistry, normalizeRegistry } from '../core/npm-registry.js';
 import { checkProvider } from '../core/provider-check.js';
+import { runDoctor, runDoctorFix } from '../core/doctor.js';
+import { addMcp, listMcp, removeMcp, syncMcp } from '../core/mcp.js';
+import { getUsage } from '../core/usage.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
 import { mask, protect } from '../core/secrets.js';
 import {
@@ -128,23 +131,57 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   /** 服务是否从 npm 全局安装目录运行（开发目录运行时升级影响不到当前进程） */
   const globalInstall = /[\\/]node_modules[\\/]aicockpit-go[\\/]/i.test(CLI_PATH);
 
-  app.get<{ Querystring: { force?: string } }>('/api/server/latest', async (req) => {
+  /** 私服上本工具的最新版本（缓存 30 分钟，失败 1 分钟） */
+  async function getSelfLatest(force = false): Promise<{ latest?: string; error?: string }> {
     const now = Date.now();
-    if (req.query.force === '1' || !selfLatest || now - selfLatest.at > (selfLatest.error ? 60_000 : 30 * 60_000)) {
+    if (force || !selfLatest || now - selfLatest.at > (selfLatest.error ? 60_000 : 30 * 60_000)) {
       try {
         selfLatest = { at: now, latest: await npmLatest(APP_NAME, APP_REGISTRY) };
       } catch (e) {
         selfLatest = { at: now, error: (e as Error).message };
       }
     }
+    return selfLatest;
+  }
+
+  app.get<{ Querystring: { force?: string } }>('/api/server/latest', async (req) => {
+    const s = await getSelfLatest(req.query.force === '1');
     return {
       current: APP_VERSION,
-      latest: selfLatest.latest,
-      error: selfLatest.error,
+      latest: s.latest,
+      error: s.error,
       registry: APP_REGISTRY,
-      updateAvailable: isNewer(selfLatest.latest, APP_VERSION),
+      updateAvailable: isNewer(s.latest, APP_VERSION),
       globalInstall,
     };
+  });
+
+  // ================= 用量 =================
+  app.get<{ Querystring: { days?: string; force?: string } }>('/api/usage', async (req) => {
+    const days = Math.min(365, Math.max(1, Number(req.query.days) || 30));
+    try {
+      return await getUsage(await loadConfig(), days, req.query.force === '1');
+    } catch (e) {
+      throw httpError(502, (e as Error).message);
+    }
+  });
+
+  // ================= 环境体检 =================
+  app.get('/api/doctor', async (req) =>
+    runDoctor({
+      cfg: await loadConfig(),
+      appVersion: APP_VERSION,
+      appRegistry: APP_REGISTRY,
+      appPort: req.socket.localPort ?? DEFAULT_PORT,
+      selfLatest: () => getSelfLatest(),
+    }),
+  );
+  app.post<{ Params: { id: string } }>('/api/doctor/fix/:id', async (req) => {
+    try {
+      return { message: await runDoctorFix(req.params.id) };
+    } catch (e) {
+      throw httpError(400, (e as Error).message);
+    }
   });
 
   app.post<{ Body: { version?: unknown } }>('/api/server/update', async (req) => {
@@ -179,6 +216,42 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const info = await readServerFile();
     spawnRestartHelper(info?.pid === process.pid ? info.port : 0);
     reply.raw.once('finish', () => setTimeout(() => void shutdown(), 100));
+    return { ok: true };
+  });
+
+  // ================= MCP =================
+  const MCP_TOOLS: McpToolId[] = ['claude-code', 'opencode'];
+  const mcpTools = (v: unknown): McpToolId[] => (Array.isArray(v) ? v.filter((t): t is McpToolId => MCP_TOOLS.includes(t as McpToolId)) : []);
+
+  app.get('/api/mcp', async () => listMcp());
+
+  app.post<Body<{ server?: McpServer; tools?: unknown }>>('/api/mcp', async (req) => {
+    const s = req.body?.server;
+    if (!s || typeof s !== 'object') throw httpError(400, '缺少 server');
+    const server: McpServer = {
+      name: str(s.name, 'name'),
+      transport: s.transport === 'http' || s.transport === 'sse' ? s.transport : 'stdio',
+      command: typeof s.command === 'string' ? s.command.trim() : undefined,
+      args: Array.isArray(s.args) ? s.args.map(String) : [],
+      env: s.env && typeof s.env === 'object' ? Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) : undefined,
+      url: typeof s.url === 'string' ? s.url.trim() : undefined,
+      headers: s.headers && typeof s.headers === 'object' ? Object.fromEntries(Object.entries(s.headers).map(([k, v]) => [k, String(v)])) : undefined,
+    };
+    await addMcp(server, mcpTools(req.body?.tools));
+    return { ok: true };
+  });
+
+  app.post<{ Params: { name: string }; Body: { from?: unknown; to?: unknown } }>('/api/mcp/:name/sync', async (req) => {
+    const from = mcpTools([req.body?.from])[0];
+    if (!from) throw httpError(400, 'from 无效');
+    await syncMcp(req.params.name, from, mcpTools(req.body?.to));
+    return { ok: true };
+  });
+
+  app.delete<{ Params: { tool: string; name: string } }>('/api/mcp/:tool/:name', async (req) => {
+    const tool = mcpTools([req.params.tool])[0];
+    if (!tool) throw httpError(400, '未知工具');
+    await removeMcp(req.params.name, tool);
     return { ok: true };
   });
 
