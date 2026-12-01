@@ -1,11 +1,31 @@
+import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { PROTOCOLS, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
+import { PROTOCOLS, type ClashSettings, type Plan, type ProviderRecord, type ProxyEntry, type ToolView, type Workspace } from '../shared/types.js';
+import {
+  DEFAULT_CLASH_SETTINGS,
+  applyController,
+  backupPath,
+  clashGroups,
+  clashSettings,
+  clashStatus,
+  createBackup,
+  findVergeExe,
+  groupDelay,
+  installJob,
+  invalidateExeCache,
+  listClashBackups,
+  restoreClash,
+  selectProxy,
+  setMode,
+  startInstall,
+} from '../core/clash.js';
 import { adapterLoadErrors, allAdapters, getAdapter, loadAdapters } from '../adapters/registry.js';
 import { capabilitiesOf } from '../adapters/types.js';
 import { listBackups, readBackup, restoreBackup } from '../core/backup.js';
 import { clearWhichCache } from '../core/exec.js';
-import { exists, newId } from '../core/fsutil.js';
+import { ensureDir, exists, newId } from '../core/fsutil.js';
 import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
 import { PROVIDER_PRESETS } from '../core/presets.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
@@ -23,8 +43,8 @@ import {
   writeConfigFile,
   type LaunchRequest,
 } from '../core/services.js';
-import { loadConfig, updateConfig } from '../core/store.js';
-import { pickFile, pickFolder } from '../core/terminal.js';
+import { DEFAULT_PORT, loadConfig, updateConfig } from '../core/store.js';
+import { pickFile, pickFolder, spawnDetached } from '../core/terminal.js';
 import { exeOverride } from '../core/overrides.js';
 import { importSkill, listSkills, openSkillFolder, readSkillDoc, removeSkill, shareSkill, unshareSkill } from '../core/skills.js';
 import { installSkillCli, loginSkillCli, skillCliStatus } from '../core/skill-cli.js';
@@ -547,6 +567,103 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     const p = cfg.proxies.find((x) => x.id === req.params.id);
     if (!p) throw httpError(404, '代理不存在');
     return testProxy(p);
+  });
+
+  /** 并行测试全部代理；anyOk=false 表示当前没有可用的代理 */
+  app.post('/api/proxies/health', async () => {
+    const cfg = await loadConfig();
+    const entries = await Promise.all(cfg.proxies.map(async (p) => [p.id, await testProxy(p)] as const));
+    const results = Object.fromEntries(entries);
+    return { results, anyOk: entries.some(([, r]) => !r.error) };
+  });
+
+  // ================= Clash Verge =================
+  // 本服务实际监听的端口（下发 CORS 允许来源时用）
+  const appPort = (req: { socket: { localPort?: number } }) => req.socket.localPort ?? DEFAULT_PORT;
+
+  app.get('/api/clash/status', async (req) => clashStatus(await loadConfig(), appPort(req)));
+
+  app.get('/api/clash/settings', async () => ({ settings: clashSettings(await loadConfig()), defaults: DEFAULT_CLASH_SETTINGS }));
+
+  app.put<Body<Partial<ClashSettings>>>('/api/clash/settings', async (req) =>
+    updateConfig((cfg) => {
+      const b = req.body ?? {};
+      const cur = clashSettings(cfg);
+      const source = b.source ?? cur.source;
+      if (!['cos', 'mirror', 'github'].includes(source)) throw httpError(400, '未知的下载源');
+      const url = (v: unknown, field: string, fallback: string) => {
+        const s = v === undefined ? fallback : str(v, field);
+        if (!/^https?:\/\/\S+$/.test(s)) throw httpError(400, `${field} 必须是 http(s) 地址`);
+        return s;
+      };
+      cfg.clash = {
+        source,
+        mirrorPrefix: url(b.mirrorPrefix, '镜像前缀', cur.mirrorPrefix),
+        cosUrl: url(b.cosUrl, '对象存储地址', cur.cosUrl),
+      };
+      return cfg.clash;
+    }),
+  );
+
+  app.get('/api/clash/install', async () => installJob());
+  app.post('/api/clash/install', async () => startInstall(clashSettings(await loadConfig())));
+
+  app.post('/api/clash/start', async () => {
+    invalidateExeCache();
+    const exe = await findVergeExe();
+    if (!exe) throw httpError(400, '未安装 Clash Verge');
+    await spawnDetached({ command: exe, args: [], cwd: dirname(exe) });
+    return { ok: true };
+  });
+
+  app.post('/api/clash/apply', async (req) => applyController(appPort(req)));
+
+  /** 把 Clash 的混合端口加入代理列表并设为默认 */
+  app.post('/api/clash/adopt', async (req) => {
+    const st = await clashStatus(await loadConfig(), appPort(req));
+    if (!st.mixedPort) throw httpError(400, '读取不到 Clash 的混合端口（mixed-port），请先启动一次 Clash Verge');
+    return updateConfig((cfg) => {
+      let p = cfg.proxies.find((x) => (x.host === '127.0.0.1' || x.host === 'localhost') && x.port === st.mixedPort);
+      if (!p) {
+        p = { id: newId('px_'), name: 'Clash Verge', host: '127.0.0.1', port: st.mixedPort! };
+        cfg.proxies.push(p);
+      }
+      cfg.defaultProxyId = p.id;
+      return p;
+    });
+  });
+
+  app.get('/api/clash/groups', async () => clashGroups());
+  app.put<{ Params: { group: string }; Body: { name?: unknown } }>('/api/clash/groups/:group', async (req) => {
+    await selectProxy(req.params.group, str(req.body?.name, 'name'));
+    return { ok: true };
+  });
+  app.post<{ Params: { group: string } }>('/api/clash/groups/:group/delay', async (req) => groupDelay(req.params.group));
+  app.put<Body<{ mode?: unknown }>>('/api/clash/mode', async (req) => {
+    await setMode(str(req.body?.mode, 'mode'));
+    return { ok: true };
+  });
+
+  app.get('/api/clash/backups', async () => listClashBackups());
+  app.post('/api/clash/backups', async () => {
+    const name = await createBackup('manual');
+    if (!name) throw httpError(400, '还没有 Clash Verge 配置目录，无需备份');
+    return { name };
+  });
+  app.post('/api/clash/backups/open', async () => {
+    const dir = dirname(backupPath('x.zip'));
+    await ensureDir(dir);
+    spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  });
+  /** 恢复：name = 本机备份；pick = 弹出文件选择框选外部 zip（如从别的电脑导出的备份） */
+  app.post<Body<{ name?: unknown; pick?: unknown }>>('/api/clash/restore', async (req) => {
+    if (req.body?.pick === true) {
+      const file = await pickFile(['.zip'], 'Select Clash Verge backup');
+      if (!file) return { cancelled: true };
+      return restoreClash({ file });
+    }
+    return restoreClash({ name: str(req.body?.name, 'name') });
   });
 
   // ================= 工作区 =================

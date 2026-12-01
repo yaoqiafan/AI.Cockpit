@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { Pencil, Plus, Save, Star, Trash2, X, Zap } from 'lucide-vue-next';
-import { ref } from 'vue';
+import { AlertTriangle, Pencil, Plus, RefreshCw, Save, Star, Trash2, X, Zap } from 'lucide-vue-next';
+import { onMounted, ref } from 'vue';
 import type { ProxyEntry } from '../../../src/shared/types';
 import { attempt, del, post, put } from '../api';
+import ClashPanel from '../components/ClashPanel.vue';
 import Modal from '../components/Modal.vue';
 import { refreshProxies, store } from '../store';
 
@@ -37,6 +38,25 @@ async function setDefault(p: ProxyEntry) {
   if (await attempt(() => post(`/proxies/${p.id}/default`), `默认代理已切换为 ${p.name}`)) await refreshProxies();
 }
 
+/** 进入页面时测一遍全部代理；一个都不可用时提示用 Clash Verge */
+const health = ref<'checking' | 'ok' | 'none' | null>(null);
+const clash = ref<InstanceType<typeof ClashPanel> | null>(null);
+
+async function checkHealth() {
+  health.value = 'checking';
+  const r = await attempt(() => post<{ results: Record<string, TestResult>; anyOk: boolean }>('/proxies/health'));
+  if (!r) return void (health.value = null);
+  results.value = { ...results.value, ...r.results };
+  health.value = r.anyOk ? 'ok' : 'none';
+}
+
+async function onClashChanged() {
+  await refreshProxies();
+  await checkHealth();
+}
+
+onMounted(checkHealth);
+
 async function test(p: ProxyEntry) {
   testing.value = p.id;
   const r = await attempt(() => post<TestResult>(`/proxies/${p.id}/test`));
@@ -51,6 +71,16 @@ async function test(p: ProxyEntry) {
       <p class="text-ink-2">方案代理选「自动」时：需要代理的模型服务（及官方账号）走<b class="text-ink">默认代理</b>，国内服务直连。</p>
       <button class="btn-primary shrink-0" @click="editing = { name: '', host: '127.0.0.1', port: 7890 }"><Plus />添加代理</button>
     </div>
+
+    <div v-if="health === 'none'" class="mb-3 flex items-start gap-2 rounded border border-warn/50 bg-warn/10 p-3 text-sm">
+      <AlertTriangle class="mt-0.5 shrink-0 text-warn" />
+      <div class="flex-1">
+        <b>没有可用的代理。</b>需要代理的模型服务（Claude、Gemini 等）和在线安装将无法连接。
+        可用下方的 Clash Verge：未安装就下载安装，已安装就启动它，并添加为默认代理。
+      </div>
+      <button class="btn btn-sm shrink-0" @click="checkHealth"><RefreshCw />重新检测</button>
+    </div>
+    <div v-else-if="health === 'checking'" class="mb-3 text-sm text-ink-3">正在检测代理可用性…</div>
 
     <div class="grid gap-3 md:grid-cols-2">
       <div v-for="p in store.proxies" :key="p.id" class="panel p-4" :class="p.id === store.defaultProxyId && 'border-accent/50'">
@@ -79,6 +109,10 @@ async function test(p: ProxyEntry) {
           </template>
         </div>
       </div>
+    </div>
+
+    <div class="mt-4">
+      <ClashPanel ref="clash" :no-proxy="health === 'none'" @changed="onClashChanged" />
     </div>
 
     <Modal v-if="editing" :title="editing.id ? '编辑代理' : '添加代理'" @close="editing = null">

@@ -10,7 +10,7 @@ import { IS_WIN } from './paths.js';
 //   - 生成“复制 exe 到固定目录 + 加入用户 PATH”的离线安装脚本
 // =========================================================
 
-function runPs(script: string, timeoutMs = 10_000): Promise<string> {
+export function runPs(script: string, timeoutMs = 10_000): Promise<string> {
   return new Promise((resolve) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `[Console]::OutputEncoding=[Text.Encoding]::UTF8; ${script}`], {
       windowsHide: true,

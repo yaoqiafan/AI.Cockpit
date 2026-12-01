@@ -74,6 +74,8 @@ export interface AppConfig {
   lastWorkspace?: string;
   /** 工具可执行文件路径覆盖（工具不在 PATH 中时使用） */
   toolOverrides?: Record<string, { exePath?: string }>;
+  /** Clash Verge 安装包下载源 */
+  clash?: ClashSettings;
   settings: {
     port: number;
   };
@@ -213,4 +215,60 @@ export interface SkillCliView {
     name?: string;
     detail?: string;
   };
+}
+
+// ---------------- Clash Verge ----------------
+
+/** 安装包下载源：cos = 对象存储（默认），mirror = GitHub 加速镜像，github = GitHub 直连 */
+export type ClashSource = 'cos' | 'mirror' | 'github';
+
+export interface ClashSettings {
+  source: ClashSource;
+  /** GitHub 加速镜像前缀，如 https://gh-proxy.com/ */
+  mirrorPrefix: string;
+  /** 对象存储中安装包的完整地址 */
+  cosUrl: string;
+}
+
+export interface ClashStatus {
+  installed: boolean;
+  exePath?: string;
+  version?: string;
+  running: boolean;
+  /** 是否已有配置目录（首次启动后才会生成） */
+  initialized: boolean;
+  dataDir: string;
+  /** 外部控制：verge 开关 + 监听地址 + 密钥是否为非默认值 */
+  controller: { enabled: boolean; address?: string; secretSafe: boolean; originAllowed: boolean };
+  mixedPort?: number;
+  /** 外部控制 API 实测结果 */
+  api?: { ok: boolean; version?: string; mode?: string; error?: string };
+  /** 代理列表里是否已有指向 Clash 混合端口的条目 */
+  proxyId?: string;
+  /** 内置安装包版本 */
+  bundledVersion: string;
+}
+
+export interface ClashGroup {
+  name: string;
+  type: string;
+  now?: string;
+  all: string[];
+  /** 节点最近一次测得的延迟（ms，0 表示超时/未测） */
+  delays: Record<string, number>;
+}
+
+export interface ClashInstallJob {
+  state: 'idle' | 'downloading' | 'verifying' | 'launched' | 'error';
+  source?: ClashSource;
+  url?: string;
+  received: number;
+  total: number;
+  error?: string;
+}
+
+export interface ClashBackup {
+  name: string;
+  time: number;
+  size: number;
 }
