@@ -3,7 +3,7 @@ import { FileCode, KeyRound, Archive, ArrowUpCircle, BarChart3, Braces, Download
 import { computed, ref, watch, type Component } from 'vue';
 import { useRoute } from 'vue-router';
 import type { AccountInfo, ConfigFileInfo } from '../../../src/shared/types';
-import { attempt, get, post, put, toast } from '../api';
+import { attempt, confirmUpdate, get, post, put, toast } from '../api';
 import Modal from '../components/Modal.vue';
 import StatusDot from '../components/StatusDot.vue';
 import ToolBadge from '../components/ToolBadge.vue';
@@ -38,6 +38,7 @@ async function redetect() {
 }
 
 async function onlineAction(a: 'install' | 'update') {
+  if (a === 'update' && !confirmUpdate(tool.value?.name ?? id.value, tool.value?.detect?.version)) return;
   await attempt(() => post(`/tools/${id.value}/${a}`), `已在新窗口${a === 'install' ? '安装' : '更新'}，完成后点「重新检测」`);
 }
 

@@ -2,7 +2,7 @@
 import { ArrowUpCircle, Download, FolderOpen, HardDrive, Puzzle, RefreshCw, Settings2 } from 'lucide-vue-next';
 import { onMounted, ref } from 'vue';
 import type { ToolView } from '../../../src/shared/types';
-import { attempt, post, toast } from '../api';
+import { attempt, confirmUpdate, post, toast } from '../api';
 import StatusDot from '../components/StatusDot.vue';
 import ToolBadge from '../components/ToolBadge.vue';
 import { refreshTools, refreshWorkspaces, store } from '../store';
@@ -16,6 +16,7 @@ async function detect() {
 }
 
 async function action(t: ToolView, a: 'install' | 'update') {
+  if (a === 'update' && !confirmUpdate(t.name, t.detect?.version)) return;
   await attempt(() => post(`/tools/${t.id}/${a}`), `已在新窗口${a === 'install' ? '安装' : '更新'} ${t.name}，完成后点「重新检测」`);
 }
 

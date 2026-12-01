@@ -32,7 +32,9 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: ['glm-5.4', 'glm-5.3', 'glm-5.3-flash'],
     useProxy: false,
     opencodeProviderId: 'zhipuai-coding-plan',
-    notes: '编码套餐需使用专用 Coding 端点；opencode 中密钥请用 opencode auth login 登录',
+    // opencode 的 zhipuai-coding-plan 从 ZHIPU_API_KEY 读取密钥（opencode v2.4.3 实测）
+    opencodeEnvKey: 'ZHIPU_API_KEY',
+    notes: '编码套餐需使用专用 Coding 端点',
   },
   {
     presetId: 'zhipu',

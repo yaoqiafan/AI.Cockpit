@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { applyEdits, modify, parse as parseJsonc } from 'jsonc-parser';
 import type { AccountInfo, SessionInfo } from '../shared/types.js';
@@ -42,6 +43,43 @@ async function setGlobalModel(model: string): Promise<boolean> {
   return true;
 }
 
+/** 启动时注入的环境变量，以及是否需要私有服务（buildLaunch 与 checkPlan 共用） */
+function launchEnv(ctx: LaunchContext): { env: Record<string, string | null>; standalone: boolean } {
+  const env: Record<string, string | null> = {};
+  if (ctx.apiKey && ctx.provider?.opencodeEnvKey) env[ctx.provider.opencodeEnvKey] = ctx.apiKey;
+  const needEnv = Object.keys(env).length > 0 || ctx.proxyUrl !== undefined;
+  const standalone = (ctx.plan?.options?.standalone as boolean | undefined) ?? needEnv;
+  return { env, standalone };
+}
+
+/** 部分内置 provider 读取密钥的环境变量（opencode v2.4.3 实测），用于给出具体提示 */
+const KNOWN_ENV_KEYS: Record<string, string> = {
+  deepseek: 'DEEPSEEK_API_KEY',
+  'zhipuai-coding-plan': 'ZHIPU_API_KEY',
+};
+
+const modelsCache = new Map<string, { at: number; models: string[] }>();
+
+/**
+ * 按启动时的同样条件（环境变量 + 是否私有服务）列出 opencode 可用模型。
+ * 缓存 5 分钟，opencode.jsonc 变化后失效；失败返回 null（不做判断）。
+ */
+async function availableModels(env: Record<string, string | null>, standalone: boolean): Promise<string[] | null> {
+  const mtime = (await fs.stat(CONFIG_FILE).catch(() => null))?.mtimeMs ?? 0;
+  const key = JSON.stringify([env, standalone, mtime]);
+  const hit = modelsCache.get(key);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.models;
+  const r = await run(EXE(), ['models', ...(standalone ? ['--standalone'] : [])], { timeoutMs: 30_000, env: { NO_COLOR: '1', ...env } });
+  if (r.code !== 0) return null;
+  const models = stripAnsi(r.stdout)
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => /^[\w.-]+\/\S+$/.test(s));
+  if (!models.length) return null;
+  modelsCache.set(key, { at: Date.now(), models });
+  return models;
+}
+
 async function listInDir(cwd: string): Promise<SessionInfo[]> {
   const r = await run(EXE(), ['session', 'list', '--format', 'json', '-n', '100'], { cwd, timeoutMs: 20_000 });
   if (r.code !== 0) return [];
@@ -83,18 +121,13 @@ export const opencode: ToolAdapter = {
 
   async buildLaunch(ctx) {
     const args: string[] = [];
-    const env: Record<string, string | null> = {};
     const notes: string[] = [];
 
     const model = fullModel(ctx);
     if (model && (await setGlobalModel(model))) {
       notes.push(`已将全局 opencode.jsonc 的默认模型改为 ${model}（原文件已备份）`);
     }
-    if (ctx.apiKey && ctx.provider?.opencodeEnvKey) {
-      env[ctx.provider.opencodeEnvKey] = ctx.apiKey;
-    }
-    const needEnv = Object.keys(env).length > 0 || ctx.proxyUrl !== undefined;
-    const standalone = (ctx.plan?.options?.standalone as boolean | undefined) ?? needEnv;
+    const { env, standalone } = launchEnv(ctx);
     if (standalone) args.push('--standalone');
 
     if (ctx.resumeId) args.push('--session', ctx.resumeId);
@@ -111,6 +144,33 @@ export const opencode: ToolAdapter = {
     }
     if (ctx.apiKey && ctx.provider && !ctx.provider.opencodeEnvKey) {
       w.push('该模型服务未配置 opencode 环境变量名，密钥不会注入；请在「账号」页用 opencode auth login 登录');
+    }
+    const { env, standalone } = launchEnv(ctx);
+    if (!standalone && Object.keys(env).length) {
+      w.push('方案关闭了「私有服务 (--standalone)」，密钥环境变量传不到 opencode 后台服务，不会生效');
+    }
+
+    // 模型在 opencode 里不可用时（provider 没有凭据、环境变量名不对、模型 id 写错），
+    // opencode 不报错，而是沿用上次使用的模型 —— 表现为“方案切了模型却没变”
+    const model = fullModel(ctx);
+    if (model?.includes('/')) {
+      const models = await availableModels(env, standalone);
+      if (models && !models.includes(model)) {
+        const pid = model.split('/')[0];
+        const name = model.slice(pid.length + 1);
+        let msg = `opencode 中没有可用的模型 ${model}，启动后会沿用上次使用的模型。`;
+        if (!models.some((m) => m.startsWith(`${pid}/`))) {
+          const envKey = ctx.provider?.opencodeEnvKey;
+          const known = KNOWN_ENV_KEYS[pid];
+          msg += `provider「${pid}」没有可用凭据：`;
+          if (envKey && known && envKey !== known) msg += `它读取的环境变量是 ${known}，模型服务里填的是 ${envKey}，请在「模型服务」里改为 ${known}；或`;
+          else if (envKey) msg += `请确认环境变量名 ${envKey} 是否正确，或`;
+          msg += `在「账号」页用 opencode auth login 登录 ${pid}。`;
+        }
+        const similar = models.filter((m) => m.endsWith(`/${name}`));
+        if (similar.length) msg += `可用的同名模型：${similar.join('、')}。`;
+        w.push(msg);
+      }
     }
     return w;
   },
