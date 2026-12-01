@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { Copy, Pencil, Play, Plus, Rocket, Save, Trash2, X } from 'lucide-vue-next';
+import { Copy, Pencil, Play, Plus, Rocket, Save, Trash2, X, Zap } from 'lucide-vue-next';
 import ToolBadge from '../components/ToolBadge.vue';
 import { computed, ref, watch } from 'vue';
-import type { Plan } from '../../../src/shared/types';
+import type { Plan, ProviderCheck } from '../../../src/shared/types';
 import { attempt, del, get, post, put } from '../api';
+import CheckResult from '../components/CheckResult.vue';
 import LaunchConfirm from '../components/LaunchConfirm.vue';
 import Modal from '../components/Modal.vue';
 import WorkspaceSelect from '../components/WorkspaceSelect.vue';
@@ -70,6 +71,17 @@ async function remove(p: Plan) {
   if (await attempt(() => del(`/plans/${p.id}`), '已删除')) await refreshPlans();
 }
 
+const testing = ref<string | null>(null);
+const testResult = ref<{ plan: Plan; check: ProviderCheck } | null>(null);
+
+/** 用方案的模型验证模型服务的密钥与模型是否可用 */
+async function test(p: Plan) {
+  testing.value = p.id;
+  const r = await attempt(() => post<ProviderCheck>(`/plans/${p.id}/test`));
+  testing.value = null;
+  if (r) testResult.value = { plan: p, check: r };
+}
+
 async function duplicate(p: Plan) {
   const { id: _id, ...rest } = p;
   if (await attempt(() => post('/plans', { ...rest, name: p.name + ' 副本' }), '已复制')) await refreshPlans();
@@ -111,6 +123,9 @@ async function duplicate(p: Plan) {
             <td class="px-4 py-3">
               <div class="flex justify-end gap-1.5">
                 <button class="btn-primary btn-sm" @click="launchPlan(p, p.workspace ? undefined : store.lastWorkspace)"><Play />启动</button>
+                <button v-if="p.providerId" class="btn btn-sm" :disabled="testing === p.id" @click="test(p)">
+                  <Zap :class="testing === p.id && 'animate-pulse'" />{{ testing === p.id ? '测试中' : '测试' }}
+                </button>
                 <button class="btn btn-sm" @click="edit(p)"><Pencil />编辑</button>
                 <button class="btn btn-sm" @click="duplicate(p)"><Copy />复制</button>
                 <button class="btn-danger btn-sm" @click="remove(p)"><Trash2 />删除</button>
@@ -120,6 +135,14 @@ async function duplicate(p: Plan) {
         </tbody>
       </table>
     </div>
+
+    <Modal v-if="testResult" :title="`测试：${testResult.plan.name}`" @close="testResult = null">
+      <p class="mb-2 text-sm text-ink-2">
+        模型服务「{{ testResult.check.provider }}」· 模型 <span class="font-mono">{{ testResult.plan.model || '（未指定，用服务的第一个）' }}</span>
+      </p>
+      <CheckResult :check="testResult.check" />
+      <p class="mt-2 text-sm text-ink-3">只验证模型服务本身；opencode 是否认得该模型，启动前的检查会另外提示。</p>
+    </Modal>
 
     <Modal v-if="editing" :title="editing.id ? '编辑方案' : '新建方案'" wide @close="editing = null">
       <div class="grid gap-4 sm:grid-cols-2">

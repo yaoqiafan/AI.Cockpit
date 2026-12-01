@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Pencil, Plus, Save, Server, Trash2, X, Zap } from 'lucide-vue-next';
 import { onMounted, ref } from 'vue';
-import type { ProviderPreset, ProviderView } from '../../../src/shared/types';
+import type { ProviderCheck, ProviderPreset, ProviderView } from '../../../src/shared/types';
 import { attempt, del, get, post, put } from '../api';
+import CheckResult from '../components/CheckResult.vue';
 import Modal from '../components/Modal.vue';
 import { refreshProviders, store } from '../store';
 
@@ -28,7 +29,7 @@ const presets = ref<ProviderPreset[]>([]);
 const editing = ref<Draft | null>(null);
 const choosing = ref(false);
 const testing = ref<string | null>(null);
-const testResult = ref<Record<string, { proxy: string; results: Record<string, { url: string; ms?: number; status?: number; error?: string }> }>>({});
+const testResult = ref<Record<string, ProviderCheck>>({});
 
 onMounted(async () => {
   presets.value = (await attempt(() => get<ProviderPreset[]>('/provider-presets'))) ?? [];
@@ -99,9 +100,13 @@ async function remove(p: ProviderView) {
   if (await attempt(() => del(`/providers/${p.id}`), '已删除')) await refreshProviders();
 }
 
+/** 每个模型服务测试用的模型（默认第一个） */
+const testModel = ref<Record<string, string>>({});
+
 async function test(p: ProviderView) {
   testing.value = p.id;
-  const r = await attempt(() => post<(typeof testResult.value)[string]>(`/providers/${p.id}/test`));
+  const model = testModel.value[p.id] || p.models[0];
+  const r = await attempt(() => post<ProviderCheck>(`/providers/${p.id}/test`, { model }));
   if (r) testResult.value[p.id] = r;
   testing.value = null;
 }
@@ -146,12 +151,14 @@ async function test(p: ProviderView) {
           <div v-for="(url, proto) in p.endpoints" :key="proto">{{ proto }}: {{ url }}</div>
           <div v-if="p.models.length">models: {{ p.models.join(', ') }}</div>
         </div>
-        <div v-if="testResult[p.id]" class="mt-3 rounded border border-line bg-base p-2 font-mono text-[0.8125rem]">
-          <div class="text-ink-3">经 {{ testResult[p.id].proxy }}</div>
-          <div v-for="(r, proto) in testResult[p.id].results" :key="proto" :class="r.error ? 'text-bad' : 'text-ok'">
-            {{ proto }} → {{ r.error ? r.error : `HTTP ${r.status} · ${r.ms} ms` }}
-          </div>
+        <div v-if="p.models.length > 1" class="mt-2 flex items-center gap-2 text-sm">
+          <span class="text-ink-3">测试模型</span>
+          <select v-model="testModel[p.id]" class="input w-auto py-1 font-mono text-[0.8125rem]">
+            <option value="">{{ p.models[0] }}（默认）</option>
+            <option v-for="m in p.models.slice(1)" :key="m" :value="m">{{ m }}</option>
+          </select>
         </div>
+        <CheckResult v-if="testResult[p.id]" :check="testResult[p.id]" class="mt-3" />
       </div>
     </div>
 

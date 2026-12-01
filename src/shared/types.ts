@@ -274,3 +274,40 @@ export interface ClashBackup {
   time: number;
   size: number;
 }
+
+// ---------------- 模型服务连通测试 ----------------
+
+export interface ReachResult {
+  ms?: number;
+  status?: number;
+  error?: string;
+}
+
+export interface AuthResult {
+  ok: boolean;
+  status?: number;
+  ms?: number;
+  model?: string;
+  /** 模型列表中是否存在（仅列表方式可判断） */
+  modelFound?: boolean;
+  /** 归类后的结论，给界面直接显示 */
+  verdict: string;
+  /** 服务端返回的原始错误摘要 */
+  detail?: string;
+}
+
+export interface ProtocolCheck {
+  url: string;
+  direct: ReachResult;
+  viaProxy?: ReachResult;
+  auth?: AuthResult;
+}
+
+export interface ProviderCheck {
+  provider: string;
+  proxy: string;
+  keySet: boolean;
+  /** 根据直连/代理可达性给出的建议 */
+  proxyAdvice?: string;
+  results: Record<string, ProtocolCheck>;
+}

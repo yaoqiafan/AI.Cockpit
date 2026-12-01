@@ -31,10 +31,12 @@ import { APP_DIR, PLUGIN_DIR } from '../core/paths.js';
 import { PROVIDER_PRESETS } from '../core/presets.js';
 import { clearLatestCache, isNewer, latestOf } from '../core/versions.js';
 import { NPM_MIRRORS, measureRegistry, normalizeRegistry } from '../core/npm-registry.js';
+import { checkProvider } from '../core/provider-check.js';
 import { resolveProxy, testProxy, testUrl } from '../core/proxy.js';
 import { mask, protect } from '../core/secrets.js';
 import {
   checkLaunch,
+  decryptKey,
   findConfigFile,
   httpError,
   launch,
@@ -500,16 +502,24 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     }),
   );
 
-  app.post<Id>('/api/providers/:id/test', async (req) => {
+  /** 连通测试：可达性（直连/代理）+ 用真实请求验证密钥与模型 */
+  app.post<Id & Body<{ model?: unknown }>>('/api/providers/:id/test', async (req) => {
     const cfg = await loadConfig();
     const p = cfg.providers.find((x) => x.id === req.params.id);
     if (!p) throw httpError(404, '模型服务不存在');
-    const proxy = resolveProxy(cfg, 'auto', p);
-    const results: Record<string, unknown> = {};
-    for (const [proto, url] of Object.entries(p.endpoints)) {
-      if (url) results[proto] = { url, ...(await testUrl(url, proxy)) };
-    }
-    return { proxy: proxy?.name ?? '直连', results };
+    return checkProvider(cfg, p, await decryptKey(p), str(req.body?.model, 'model', false) || undefined);
+  });
+
+  /** 方案测试：用方案的模型验证其模型服务（opencode 的 provider/model 去掉前缀） */
+  app.post<Id>('/api/plans/:id/test', async (req) => {
+    const cfg = await loadConfig();
+    const plan = cfg.plans.find((x) => x.id === req.params.id);
+    if (!plan) throw httpError(404, '方案不存在');
+    if (!plan.providerId) throw httpError(400, '该方案使用官方账号，没有可测试的模型服务');
+    const p = cfg.providers.find((x) => x.id === plan.providerId);
+    if (!p) throw httpError(400, '方案引用的模型服务已被删除');
+    const model = plan.model?.includes('/') ? plan.model.slice(plan.model.indexOf('/') + 1) : plan.model;
+    return checkProvider(cfg, p, await decryptKey(p), model);
   });
 
   // ================= 方案 =================
